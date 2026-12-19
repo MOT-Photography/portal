@@ -256,8 +256,7 @@ async function addFiles(list,tl){
 function rN(){
   return `${rAsk()}<div class="tabhead" style="margin-top:34px"><h2>Notes from Tom</h2>${TOM?'<div class="tomonly">Only you see this: pin notes for the couple. They can reply.</div>':'<div class="gbar">Things I want you to have handy. Reply anytime.</div>'}</div>
   ${TOM?`<div class="card tomcard" style="margin-bottom:14px"><label for="newnote" style="color:var(--ink)">New note</label><textarea id="newnote" rows="3" style="margin:8px 0"></textarea><button class="pri" data-act="addnote">Pin note</button></div>`:''}
-  <div class="notes">${S.c.notes.length?S.c.notes.map((n,i)=>`<div class="card"><div class="pin">Pinned by Tom · ${esc(n.d)}${TOM?` · <button class="link" data-act="delnote" data-i="${i}" style="padding:0">Remove</button>`:''}</div><p style="color:var(--ink);white-space:pre-wrap">${esc(n.t)}</p>${(n.r||[]).map(r=>`<div class="reply"><b>${esc(r.by)}</b> · <span class="small">${esc(r.d)}</span><br>${esc(r.t)}</div>`).join('')}<div class="rbox"><input id="rp-${i}" placeholder="Write a reply" aria-label="Reply to this note"><button data-act="reply" data-i="${i}">Reply</button></div></div>`).join(''):'<p class="small">No notes yet.</p>'}</div>
-  <div class="card home"><img src="${MONO}" alt="MOT icon"><div><h3>Put your portal on your home screen</h3><p class="small" style="margin:6px 0 0">iPhone: tap Share, then Add to Home Screen. Android: tap the menu, then Add to Home screen. It opens like an app.</p></div></div>`;
+  <div class="notes">${S.c.notes.length?S.c.notes.map((n,i)=>`<div class="card"><div class="pin">Pinned by Tom · ${esc(n.d)}${TOM?` · <button class="link" data-act="delnote" data-i="${i}" style="padding:0">Remove</button>`:''}</div><p style="color:var(--ink);white-space:pre-wrap">${esc(n.t)}</p>${(n.r||[]).map(r=>`<div class="reply"><b>${esc(r.by)}</b> · <span class="small">${esc(r.d)}</span><br>${esc(r.t)}</div>`).join('')}<div class="rbox"><input id="rp-${i}" placeholder="Write a reply" aria-label="Reply to this note"><button data-act="reply" data-i="${i}">Reply</button></div></div>`).join(''):'<p class="small">No notes yet.</p>'}</div>`;
 }
 
 // ---------- questions: the couple asks, Tom answers ----------
@@ -741,7 +740,8 @@ function rH(){
   <section class="card"><h3>Latest from Tom</h3>${na?`<p class="small">Tom answered: ${esc(na.q.length>90?na.q.slice(0,90)+'...':na.q)}</p><p class="hnote">${esc(na.t)}</p><button data-act="gotab" data-go="n">See the answer</button>`:n?`<p class="hnote">${esc(n.t)}</p><p class="small">${esc(n.d)}</p><button data-act="gotab" data-go="n">${c.notes.length>1?`See all ${c.notes.length} notes`:'Reply to this note'}</button>`:'<p class="small">No notes yet.</p>'}${TOM?'':'<p style="margin:12px 0 0"><button class="link" data-act="gotab" data-go="n">Ask Tom a question</button></p>'}</section></div>
   ${rWx()}
   <section class="card"><h3>Your vendor team</h3><table class="vt"><thead><tr><th>Vendor</th><th>Name</th><th>Phone</th><th>Email</th></tr></thead><tbody>${row('Photographer','Tom, MOT Photography',tom.p,tom.e)}${team.map(v=>row(nm(v.r||'Vendor'),v.r==='Venue'&&hasVenue(v.n)?mapLink(v.n,c.loc):esc(v.n),v.p,v.e)).join('')}</tbody></table>
-  ${open.length?`<p class="small">Still to add: ${esc(open.join(', '))}.</p>`:''}<button data-act="gotab" data-go="v">Edit vendor team</button></section>`;
+  ${open.length?`<p class="small">Still to add: ${esc(open.join(', '))}.</p>`:''}<button data-act="gotab" data-go="v">Edit vendor team</button></section>
+  <div class="card home"><img src="${MONO}" alt="MOT icon"><div><h3>Put your portal on your home screen</h3><p class="small" style="margin:6px 0 0">iPhone: tap Share, then Add to Home Screen. Android: tap the menu, then Add to Home screen. It opens like an app.</p></div></div>`;
 }
 
 // ---------- shared ----------
