@@ -650,7 +650,7 @@ function nextSteps(){
   const todo=c.vendors.filter(v=>v.r!=='Venue'&&v.r&&!vHas(v)).map(v=>nm(v.r)),got=c.vendors.filter(v=>v.r!=='Venue'&&vHas(v)).length;
   if(todo.length)go('Add contact info for your '+(todo.length>1?'vendors':'vendor'),todo.slice(0,3).join(', ')+(todo.length>3?` and ${todo.length-3} more`:'')+'.','v');
   else if(!got)go('Add your vendor team','So I can reach them when it helps.','v');
-  if(!c.tl.mode)go('Start your timeline','Optional, and it can be rough.','t');
+  if(!c.tl.mode)go('Start your timeline',"Share your ideas for the day, and I'll help you fit it all together.",'t');
   return o.slice(0,3);
 }
 const rainSay=r=>r==null?'Rain not recorded':r>0?`Rain: ${r<.1?'a trace':r.toFixed(1)+' in'}`:'No rain';
