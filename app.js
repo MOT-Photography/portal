@@ -1,0 +1,886 @@
+/* MOT Photography client portal: the shared app.
+   Runs on the couple's page (GitHub Pages, MOT.mode 'couple') and inside Tom's Overview
+   (Google Apps Script, MOT.mode 'tom'). The host page sets window.MOT = {mode, api(action,args)->Promise}.
+   Everything a person types is saved about a second after they stop typing. */
+{
+const M=window.MOT,TOM=M.mode==='tom';
+// Two looks, one set of colors: the couple's page leads with their photo, Tom's Overview is a studio with a side panel.
+document.documentElement.dataset.look=TOM?'studio':'photo';
+const P1='{P1}',P2='{P2}';
+const TABS=[['h','Home','Home'],['q','Questions','Questions'],['s','Portraits','Portraits'],['v','Vendor team','Vendors'],['t','Timeline','Timeline'],['f','Files','Files'],['n','Notes from Tom','Notes'],['c','Consult notes','Consult']];
+const ICON={h:'<path d="M4 11l8-7 8 7M6 9.5V20h12V9.5M10 20v-6h4v6"/>',pin:'<path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>',q:'<path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/>',s:'<circle cx="9" cy="8" r="3"/><circle cx="17" cy="9" r="2.5"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M15.5 14.5c3 0 5.5 1.8 5.5 5.5"/>',v:'<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="11" r="2"/><path d="M6 16c.5-1.4 1.6-2 3-2s2.5.6 3 2M14 10h4M14 13h4"/>',t:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',f:'<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/>',n:'<path d="M4 5h16v11H9l-5 4z"/>',c:'<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>'};
+const ROLES=['Venue','Planner / Coordinator','Florist','Caterer','Dessert','DJ/Musician','Hair','Makeup','Rentals','Videographer','Officiant',`${P1}'s Dress / Suit Shop`,`${P1}'s Dress / Suit Brand`,`${P2}'s Dress / Suit Shop`,`${P2}'s Dress / Suit Brand`,`${P1}'s Ring`,`${P2}'s Ring`];
+const TIMES=Array.from({length:288},(_,k)=>String(Math.floor(k/12)).padStart(2,'0')+':'+String(k%12*5).padStart(2,'0'));
+const MONO=M.mono||'mot-monogram.png';
+
+const $=i=>document.getElementById(i);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let S={view:TOM?'overview':'portal',tab:'h',mtab:'couples',cf:'lead',mn:null,c:null,qs:'w',q:[],eq:[],ex:[],list:[],set:{}};
+const nm=(s,a,b)=>String(s).split(P1).join(a??(S.c?.p1||'Person 1')).split(P2).join(b??(S.c?.p2||'Person 2'));
+const sw=s=>esc(nm(s));
+const svg=k=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[k]}</svg>`;
+const isQ=q=>['t','l','s','m'].includes(q.k);
+const now=()=>new Date();
+const todayShort=()=>now().toLocaleDateString('en-US',{month:'short',day:'numeric'});
+const pd=s=>{const[y,m,d]=String(s).split('-').map(Number);return new Date(y,m-1,d)};
+const fmtLong=s=>s?pd(s).toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric',year:'numeric'}):'Date not set';
+const fmtShort=s=>s?pd(s).toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric',year:'numeric'}):'Date not set';
+const daysTo=s=>Math.round((pd(s)-new Date(now().getFullYear(),now().getMonth(),now().getDate()))/864e5);
+const to24=t=>{const m=String(t).match(/(\d+):(\d+)\s*(am|pm)/i);if(!m)return '';let h=+m[1]%12;if(m[3].toLowerCase()==='pm')h+=12;return String(h).padStart(2,'0')+':'+m[2]};
+const to12=t=>{if(!t)return '';let[h,m]=t.split(':').map(Number);const ap=h>=12?'pm':'am';h=h%12||12;return `${h}:${String(m).padStart(2,'0')} ${ap}`};
+const kb=n=>n>1e6?(n/1e6).toFixed(1)+' MB':Math.max(1,Math.round(n/1e3))+' KB';
+const uid=()=>Math.random().toString(36).slice(2,10);
+const couple=()=>`${S.c.p1} & ${S.c.p2}`;
+const getPath=(o,p)=>p.split('.').reduce((a,k)=>a==null?a:a[k],o);
+function setPath(o,p,v){const k=p.split('.');for(let i=0;i<k.length-1;i++){if(o[k[i]]==null)o[k[i]]=/^\d+$/.test(k[i+1])?[]:{};o=o[k[i]]}o[k[k.length-1]]=v}
+
+// ---------- saving ----------
+const ITEM={ans:1,eans:1,ex:1,consult:1};
+const snap=v=>v===undefined?null:JSON.parse(JSON.stringify(v));
+// base = the last version the back office and this page agreed on. Each save sends it along, so only this person's changes are applied.
+const norm=c=>{c.ans=c.ans||{};c.eans=c.eans||{};c.recap=c.recap||{};c.misc=c.misc||{};c.ex=c.ex||{};if(c.tl?.rows)c.tl.rows.sort(rowOrder);c.base=snap(c);return c};
+const pend=new Map(),sending=new Set();let inflight=0;
+// was = the version just before this save. If it isn't the one on this page, the other person changed something: fetch it as soon as it's safe.
+function saved(c,r){if(!r||!r.u)return;if(r.was===c.u)c.u=r.u;else if(S.c===c)stale=true}
+function status(t,err){for(const id of ['saved','nsaved']){const el=$(id);if(el){el.textContent=t;el.classList.toggle('err',!!err)}}}
+function queue(part,path,get){const c=S.c,key=c.id+'|'+part+'|'+path,old=pend.get(key);if(old)clearTimeout(old.t);status('Saving...');const job={part,path,get:()=>get(c),c};job.t=setTimeout(()=>flush(key,job),800);pend.set(key,job)}
+async function flush(key,job,leaving){
+  // one save at a time for the same list, so they can't arrive out of order
+  if(sending.has(key)&&!leaving){job.t=setTimeout(()=>flush(key,job),250);pend.set(key,job);return}
+  pend.delete(key);inflight++;sending.add(key);
+  const c=job.c,at=job.path?job.part+'.'+job.path:job.part,sent=snap(job.get());
+  try{
+    const r=await M.api('set',{id:c.id,part:job.part,path:job.path,value:sent,base:snap(getPath(c.base,at))});
+    setPath(c.base,at,sent);saved(c,r);
+    inflight--;sending.delete(key);if(!pend.size&&!inflight){status('All changes saved');catchUp()}
+  }catch(e){inflight--;sending.delete(key);status('Not saved yet. Trying again...',1);job.t=setTimeout(()=>flush(key,job),5000);if(!pend.has(key))pend.set(key,job)}
+}
+function flushAll(leaving){return Promise.all([...pend].map(([key,job])=>{clearTimeout(job.t);return flush(key,job,leaving===true)}))}
+function commit(path,val){
+  setPath(S.c,path,val);const[part,...rest]=path.split('.');
+  if(ITEM[part]&&rest.length){const p=rest[0];queue(part,p,c=>c[part][p])}
+  else queue(part,'',c=>c[part]);
+}
+const saveWhole=part=>queue(part,'',c=>c[part]);
+
+// ---------- live sync ----------
+const typing=()=>{const a=document.activeElement;return !!a&&(a.isContentEditable||(/INPUT|TEXTAREA|SELECT/.test(a.tagName)&&!!a.closest('#main,#mbody')))};
+let stale=false;
+// Safe to redraw: nobody is mid-word, mid-drag or in a pop-up, and everything typed here is saved.
+const idle=()=>!typing()&&!pend.size&&!inflight&&$('modal').hidden&&dragI==null;
+function catchUp(){if(stale&&idle())reload().catch(()=>{})}
+async function reload(){const c=S.c;if(!c)return;const r=await M.api('load',{id:c.id});if(r.err||S.c!==c)return;if(!idle()){stale=true;return}stale=false;S.c=norm(r.c);S.q=r.q;S.eq=r.eq||[];S.ex=r.ex;const y=scrollY;redraw();scrollTo(0,y)}
+async function poll(){
+  if(!S.c||document.hidden||pend.size||inflight)return;
+  if(TOM&&S.view!=='portal'&&S.mn==null)return;
+  try{const r=await M.api('poll',{id:S.c.id});if(r&&r.u&&r.u!==S.c.u){if(!idle()){stale=true;return}await reload()}}catch(e){if(!TOM&&e&&e.message==='closed')closed()}
+}
+setInterval(poll,20000);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)flushAll(true);else poll()});
+addEventListener('pagehide',()=>flushAll(true));
+document.addEventListener('focusout',()=>setTimeout(catchUp,400));
+
+// ---------- questionnaires (wedding, plus engagement when Tom turns it on for a couple) ----------
+const QN={w:'Wedding Questionnaire',e:'Engagement Questionnaire'};
+const engOn=()=>!!(S.c&&S.c.misc&&S.c.misc.eng)&&S.eq.length>0;
+const curW=()=>S.qs==='e'&&engOn()?'e':'w';
+const curList=()=>curW()==='e'?S.eq:S.q;
+const curPart=()=>curW()==='e'?'eans':'ans';
+function answered(q,ans){const v=(ans||S.c[curPart()])[q.id];if(v==null)return false;if(typeof v==='string')return !!v.trim();if(q.k==='m')return !!(v.c?.length||v.x?.trim());return v.c!=null||!!v.x?.trim()}
+function sections(list=curList()){const out=[];let cur=null;list.forEach(q=>{if(q.k==='h'){cur={t:q.t,items:[]};out.push(cur)}else if(cur)cur.items.push(q)});return out.filter(s=>s.items.length)}
+function qProg(list=curList(),ans=S.c[curPart()]){const qs=list.filter(isQ);const a=qs.filter(q=>answered(q,ans)).length;return[a,qs.length,qs.length?Math.round(a/qs.length*100):0]}
+const qText=(a,t)=>`${a} of ${t} answered.`;
+function hint(h){if(!h)return '';const lines=h.split('\n');const li=lines.filter(l=>l.startsWith('- '));const top=lines.filter(l=>!l.startsWith('- ')).join(' ');return `<div class="hint">${sw(top)}${li.length?`<ul>${li.map(l=>`<li>${sw(l.slice(2))}</li>`).join('')}</ul>`:''}</div>`}
+function rItem(q){
+  if(q.k==='i')return `<div class="info">${sw(q.t).split(/\n+/).map(p=>`<p>${p}</p>`).join('')}</div>`;
+  if(q.k==='n')return `<div class="info"><p><b class="imp">Important:</b> ${sw(q.t)}</p></div>`;
+  const req=/\s\*$/.test(q.t),text=q.t.replace(/\s*\*$/,''),v=S.c[curPart()][q.id];
+  const lab=`${sw(text)}${req?'<span class="req">Required</span>':''}`;
+  if(q.k==='t')return `<div class="qi"><label for="${q.id}">${lab}</label>${hint(q.h)}<input id="${q.id}" data-q="${q.id}" value="${esc(typeof v==='string'?v:'')}"></div>`;
+  if(q.k==='l')return `<div class="qi"><label for="${q.id}">${lab}</label>${hint(q.h)}<textarea id="${q.id}" data-q="${q.id}" rows="4">${esc(typeof v==='string'?v:'')}</textarea></div>`;
+  const type=q.k==='s'?'radio':'checkbox',opts=q.o||[],hasOther=opts.includes('Other');
+  const on=j=>q.k==='m'?(v?.c||[]).includes(j):v?.c===j;
+  return `<fieldset class="qi" style="border:0;padding:0;margin:0"><legend class="ql">${lab}${q.k==='m'?'<span class="req">Check all that apply</span>':''}</legend>${hint(q.h)}<div class="opts">${opts.map((o,j)=>o==='Other'?'':`<label class="opt"><input type="${type}" name="${q.id}" id="${q.id}-${j}" value="${j}" data-q="${q.id}" ${on(j)?'checked':''}><span>${sw(o)}</span></label>`).join('')}${hasOther?`<label class="other"><span>Other:</span><input id="${q.id}-x" data-q="${q.id}" data-x="1" value="${esc(v?.x||'')}"></label>`:''}</div></fieldset>`;
+}
+function rQ(){
+  const w=curW(),[a,t,p]=qProg(),secs=sections();
+  const open=secs.findIndex(s=>s.items.some(q=>isQ(q)&&!answered(q)));
+  const pct={w:qProg(S.q,S.c.ans)[2],e:engOn()?qProg(S.eq,S.c.eans)[2]:0};
+  return (TOM?`<div class="card engsw tomcard"><div class="tog"><div><b>Engagement session</b><span class="small">Only you see this switch. Turn it on and the engagement questionnaire shows up in ${esc(S.c.p1)} &amp; ${esc(S.c.p2)}'s Questions tab.</span></div><span class="sw"><input type="checkbox" id="engsw" ${S.c.misc.eng?'checked':''} aria-label="Engagement session for this couple"><i></i></span></div></div>`:'')+
+  (engOn()?`<div class="seg qsel" role="group" aria-label="Which questionnaire">${['e','w'].map(k=>`<button data-act="qs" data-m="${k}" aria-pressed="${w===k}">${QN[k]} <span>${pct[k]}%</span></button>`).join('')}</div>`:'')+
+  `<div class="tabhead"><h2>${QN[w]}</h2><p id="qcount">${qText(a,t)}</p><div class="gbar">Fill in what you know now and come back anytime. Everything saves as you type.</div><div class="bar"><i id="qbar" style="width:${p}%"></i></div><div class="tools" style="margin:14px 0 0"><button data-act="qpdf">Download as PDF</button></div></div>`+
+  secs.map((s,i)=>{const qs=s.items.filter(isQ),d=qs.filter(q=>answered(q)).length;return `<details class="sec" ${i===open||i===0?'open':''}><summary><span>${sw(s.t)}</span><small id="sc-${i}" class="${qs.length&&d===qs.length?'ok':''}">${qs.length?`${d} of ${qs.length}`:''}</small></summary><div class="qs">${s.items.map(rItem).join('')}</div></details>`}).join('');
+}
+
+// ---------- portraits (family shot list) ----------
+const SL={
+  intro:'List the family groups you would like photographed, names only. Add them in any order. I may move them into an order that goes faster on the wedding day.',
+  who:`For each group, remember to include whether ${P1}, ${P2} or both of you are in the photo.`,
+  fam:"Family doesn't mean blood. It can be anyone on that person's side of the relationship who they want included in the formal portraits."
+};
+function rS(){
+  const c=S.c,parts=[`${esc(c.p1)}'s family`,`${esc(c.p2)}'s family`,'Both families together'];
+  const ta=(k,ph,rows,lab)=>`<textarea id="ex-${k}" data-path="ex.${k}" rows="${rows}" placeholder="${esc(ph)}"${lab?` aria-label="${esc(lab)}"`:''}>${esc(c.ex[k]??(k==='people1'?c.ex.people||'':''))}</textarea>`;
+  return `<div class="tabhead">${TOM?'<div class="tomonly tomdl"><button data-act="sxls">Download Excel</button><span>Only you</span></div>':''}<h2>Portraits</h2><div class="tools" style="margin:14px 0 0"><button data-act="shotex" data-i="0">See how other couples filled this out</button></div></div>
+  <section class="psec"><h3>Who's in your family photos</h3><div class="gbar">A name and relationship for each person, one per line, like "Jerry (dad)".</div><div class="gbar">${esc(SL.fam)}</div>
+  <div class="cols"><label class="col f1"><b>${esc(c.p1)}'s family</b>${ta('people1','Sandy (mom)\nJerry (dad)\nShane (brother)',6)}</label><label class="col f2"><b>${esc(c.p2)}'s family</b>${ta('people2','Pat (mom)\nLuis (dad)\nAna (sister)',6)}</label></div></section>
+  <section class="psec"><h3>Directions</h3>${TOM?'<div class="tomonly">Only you see this: drag rows, or use the arrows, to put the groups in your fastest shooting order. The couple sees the same list in the same order.</div>':''}<div class="gbar">${sw(SL.intro)}</div><div class="gbar">${sw(SL.who)}</div>
+  ${c.misc.sorted?`<div class="${TOM?'tomonly':'note'}">${TOM?'The couple sees: ':''}Sorted by Tom for the fastest flow on the day.</div>`:''}
+  <div class="keys">${parts.map((p,i)=>`<span class="f${i+1}">${p}</span>`).join('')}</div>
+  <ol class="shots" id="shots">${c.shots.map((s,i)=>`<li class="shot f${s.f}" draggable="true" data-i="${i}"><span class="grip" aria-hidden="true">&#8942;&#8942;</span><span class="num">${i+1}</span><textarea rows="1" id="shot-${esc(s.id)}" data-path="shots.${i}.t" placeholder="Who's in this photo?" aria-label="Group ${i+1}, ${parts[s.f-1]}">${esc(s.t)}</textarea><span class="mv"><button data-act="up" data-i="${i}" aria-label="Move group ${i+1} up" ${i?'':'disabled'}>&#8593;</button><button data-act="down" data-i="${i}" aria-label="Move group ${i+1} down" ${i<c.shots.length-1?'':'disabled'}>&#8595;</button><button data-act="delshot" data-i="${i}" aria-label="Remove group ${i+1}">&times;</button></span></li>`).join('')}</ol>
+  <div class="addrow"><input id="newshot" placeholder="New group, like: ${esc(c.p1)} &amp; ${esc(c.p2)}, Grandpa Joe" aria-label="New group"><select id="newfam" aria-label="Which family">${parts.map((p,i)=>`<option value="${i+1}">${p}</option>`).join('')}</select><button class="pri" data-act="addshot">Add group</button></div></section>
+  <section class="psec"><h3 class="wph">Wedding Party</h3><div class="gbar">(If you're doing a wedding party, please fill out. Otherwise, ignore.)</div>
+  <div class="cols"><label class="col f1"><b>${esc(c.p1)}'s wedding party</b>${ta('wp1','Kate (Maid of Honor)\nMia (sister)\nLauren',5)}</label><label class="col f2"><b>${esc(c.p2)}'s wedding party</b>${ta('wp2','Chris (Best Man)\nShane (brother)\nDev',5)}</label></div>
+  <div class="fl"><label for="ex-wp"><b>Wedding party photos</b></label><div class="gbar">We'll capture group and individual photos, but if you have any specific requests, list them here.</div>${ta('wp','Example: one photo with just our college friends',3)}</div></section>
+  <section class="psec"><h3><label for="ex-mob">Mobility notes</label></h3><div class="gbar">List any mobility issues or concerns I need to be mindful of. Example: Jerry is in a wheelchair. Example: Shane is blind.</div>${ta('mob','Example: Jerry uses a wheelchair',3)}</section>`;
+}
+function moveShot(from,to){const sh=S.c.shots;if(to<0||to>=sh.length||from===to)return;const[x]=sh.splice(from,1);sh.splice(to,0,x);saveWhole('shots');if(TOM&&!S.c.misc.sorted){S.c.misc.sorted=true;saveWhole('misc')}redraw()}
+// Real shot lists from past weddings, with every name changed. Order: Person 1's family, Person 2's family, both together.
+const SHOTEX=[
+{p1:'Ella',p2:'Marcus',
+ f1:['Linda (mom)','Paul (dad)','Ben (brother and groomsman)','Luke (brother and groomsman)','Ruth (grandma)','Walt (grandpa)'],
+ f2:['Carol (mom)','Jim (dad)',"Frank (grandpa, mom's side)","Hal (grandpa, dad's side)","June (grandma, dad's side)"],
+ s:[[1,'Ella & Marcus, Paul, Linda, Ben, Luke'],[1,'Ella & Marcus, Walt, Ruth'],[1,'Ella, Ben, Luke'],[1,'Ella & Marcus, Ben, Luke'],[1,'Ella & Marcus, Paul, Linda'],[2,'Ella & Marcus, Carol, Jim'],[2,'Ella & Marcus, Hal, June'],[2,'Ella & Marcus, Frank'],[3,'Ella & Marcus, whole family'],[3,'Ella & Marcus, Carol, Jim, Linda, Paul']],
+ w1:['Tess','Nora','Ivy',"Luke (Ella's brother)"],w2:['Drew','Maya',"Ben (Ella's brother)"],
+ wp:['Ella & Marcus with the whole wedding party',"Just Ella's side","Just Marcus's side",'A series of "awkward family photos" with the wedding party','Ella & Marcus: cheesy grins','Ella & Marcus: fast food hot sauce packets'],
+ mob:'June has a hard time hearing.'},
+{p1:'Hannah',p2:'Claire',
+ f1:['Deb (mom)','Rick (dad)','Nate (brother)','Jess (sister-in-law)','Beth (sister)','Tony (brother-in-law)','Lily (niece)','Sean (brother)','Rose (niece)',"Mia (Sean's partner, in some photos but not all)"],
+ f2:['Gail (mom)','Glen (dad)','Evan (brother)','Nina (cousin)','Joel (cousin-in-law)','Theo (godson and nephew)','Anna (exchange sister)',"Leo (Anna's partner)"],
+ s:[[1,'Hannah, Claire, Deb + Rick'],[1,'Hannah, Claire, Deb, Rick, Beth, Tony, Lily, Rose, Sean, Nate + Jess'],[1,'Hannah, Claire, Deb, Rick, Beth, Tony, Lily, Rose, Sean, Mia, Nate + Jess'],[1,'Hannah, Deb, Rick, Beth, Tony, Lily, Rose, Sean, Nate + Jess'],[1,'Hannah, Beth, Sean + Nate'],[1,'Hannah, Rose + Lily'],[1,'Hannah + Lily'],[1,'Hannah, Claire, Rose + Lily'],[1,'Hannah + Deb'],[1,'Hannah + Rick'],[1,'Hannah, Deb + Rick'],
+   [2,'Claire, Hannah, Glen, Gail + Evan'],[2,'Claire, Hannah, Glen + Gail'],[2,'Claire, Hannah, Glen, Gail, Evan + Anna'],[2,'Claire, Hannah, Glen, Gail, Evan, Anna, Leo, Nina, Joel + Theo'],[2,'Claire + Glen'],[2,'Claire + Gail'],[2,'Claire, Glen + Gail'],[2,'Claire, Glen, Gail + Evan'],[2,'Claire, Hannah, Nina, Joel + Theo'],[2,'Claire, Hannah + Theo'],[2,'Claire, Hannah, Anna + Leo'],[2,'Claire, Evan, Nina + Anna'],[2,'Claire + Theo (if possible)'],
+   [3,'Hannah, Claire and all family members'],[3,'Hannah, Claire, Deb + Gail'],[3,'Hannah, Claire, Rick + Glen'],[3,'Hannah, Claire, Deb, Rick, Glen + Gail'],[3,'Hannah, Claire, Beth, Sean, Nate + Evan']],
+ w1:['Nate','Beth','Rose','Sean','Kara','Jess','Paige','Tara'],w2:['Evan','Nina','Anna','Sofia','Eli','Grace','Laura','Abby'],
+ wp:["We're close with some wedding party members on both sides, so we'd love photos with them (and people in honorary roles):",'Hannah, Claire + Adam (officiant)','Hannah, Claire + Kyle','Hannah, Claire + Noah','Adam (officiant) with us and both of our wedding parties'],
+ mob:"Rick has limited mobility and can't stand for too long. Mia is Sean's partner, but it's complicated. We'd like to include her in some photos but not all, without making it feel weird if possible!"},
+{p1:'Sophie',p2:'Daniel',
+ f1:['Mark (dad)','Karen (mom)','Emma (sister)',"Zoe (half sister, mom's side)","Dot (grandma, dad's side)","Sue (aunt, dad's side)","Greg (uncle, dad's side)","Wes (cousin, dad's side)","Piper (cousin, dad's side)","Lisa (dad's partner)"],
+ f2:['Ingrid (mom)','Sam (brother)','Leah (sister)','Ryan (brother-in-law)'],
+ s:[[1,'Sophie, Karen, Emma, Zoe'],[1,'Sophie, Karen'],[1,'Sophie, Emma, Wes, Piper'],[1,'Sophie, Mark'],[1,'Sophie, Mark, Lisa, Emma'],[1,'Sophie, Mark, Emma'],[1,'Sophie, Dot'],[1,'Sophie, Dot, Mark, Emma'],[1,'Sophie, Dot, Sue, Emma, Piper'],[1,'Sophie & Daniel, Mark, Emma, Wes, Piper, Sue, Greg, Dot'],[1,'Sophie & Daniel, Mark, Emma, Wes, Piper, Sue, Greg, Dot, Lisa'],[1,'Sophie & Daniel, Karen'],[1,'Sophie & Daniel, Karen, Emma, Zoe'],[1,'Sophie & Daniel, Mark'],[1,'Sophie & Daniel, Mark, Emma'],[1,'Sophie & Daniel, Mark, Emma, Dot'],[1,'Sophie & Daniel, Emma, Wes, Piper'],
+   [2,'Sophie & Daniel, Ingrid'],[2,'Sophie & Daniel, Ingrid, Ryan, Leah, Sam'],[2,'Sophie & Daniel, Leah, Ryan'],[2,'Daniel, Ingrid'],[2,'Daniel, Ingrid, Sam, Leah'],[2,'Daniel, Sam, Leah'],
+   [3,'Everyone'],[3,'Sophie & Daniel, Ingrid, Karen'],[3,'Sophie & Daniel, Ingrid, Karen, Mark'],[3,'Sophie & Daniel, Leah, Sam, Emma, Zoe']],
+ w1:['Emma','Piper','Zoe','Leah','Clara','Jade','Erin'],w2:['Sam','Ravi','Cole','Shawn','Jonah','Seth','Ryan','Wes (officiant)'],
+ wp:['Entire wedding party (both sides)','Sophie & Daniel, Jonah, Erin','Sophie & Daniel, Shawn, Jade','Sophie, Jade, Erin','Sophie, Emma, Piper','Sophie, Emma, Zoe'],
+ mob:''}
+];
+function shotEx(i){
+  const x=SHOTEX[i],L=a=>a.length?`<p class="exl">${a.map(esc).join('<br>')}</p>`:'<p class="small">None listed</p>';
+  openModal(`<h2>How other couples filled this out</h2><p class="small" style="margin-top:6px">Real lists from weddings I've photographed, with the names changed.</p>
+  <div class="seg qsel" role="group" aria-label="Examples">${SHOTEX.map((e,j)=>`<button data-act="shotex" data-i="${j}" aria-pressed="${i===j}">Example ${j+1}</button>`).join('')}</div>
+  <div class="exs"><h3>${esc(x.p1)} &amp; ${esc(x.p2)}</h3>
+  <h4>Who's in their family photos</h4><div class="cols"><div class="col f1"><b>${esc(x.p1)}'s family</b>${L(x.f1)}</div><div class="col f2"><b>${esc(x.p2)}'s family</b>${L(x.f2)}</div></div>
+  <h4>Family photos</h4><div class="keys"><span class="f1">${esc(x.p1)}'s family</span><span class="f2">${esc(x.p2)}'s family</span><span class="f3">Both families together</span></div>
+  <ol class="shots ro">${x.s.map((s,j)=>`<li class="shot f${s[0]}"><span class="num">${j+1}</span><span class="st">${esc(s[1])}</span></li>`).join('')}</ol>
+  <h4>Wedding party</h4><div class="cols"><div class="col f1"><b>${esc(x.p1)}'s wedding party</b>${L(x.w1)}</div><div class="col f2"><b>${esc(x.p2)}'s wedding party</b>${L(x.w2)}</div></div>
+  ${x.wp.length?`<p class="exlab">Wedding party photo requests</p><ul class="exu">${x.wp.map(t=>`<li>${esc(t)}</li>`).join('')}</ul>`:''}
+  ${x.mob?`<p class="exlab">Mobility notes</p><p>${esc(x.mob)}</p>`:''}</div>`);
+  $('modal').querySelector('.sheet').scrollTop=0;
+}
+
+// ---------- vendors ----------
+const vHas=v=>!!(v.n||v.e||v.p||v.i);
+const vFilled=()=>S.c.vendors.filter(vHas).length;
+const vSort=()=>{const v=S.c.vendors;S.c.vendors=[...v.filter(x=>x.fixed).sort((a,b)=>ROLES.indexOf(a.r)-ROLES.indexOf(b.r)),...v.filter(x=>!x.fixed)]};
+function rV(){
+  const vs=S.c.vendors;
+  return `<div class="tabhead"><h2>Vendor team</h2><div class="gbar">Add everyone working on your day. I'll reach out to coordinate when it helps, like with your planner or videographer.</div></div>
+  <div class="card vpick"><h3>Which vendors are you working with?</h3><div class="gbar" style="margin:10px 0 0">Check each one. A box for it appears below, ready to fill in when you're ready. Your venue is already there.</div><div class="vchecks">${ROLES.slice(1).map((r,k)=>`<label class="opt"><input type="checkbox" id="vc-${k}" data-vr="${esc(r)}" ${vs.some(v=>v.fixed&&v.r===r)?'checked':''}><span>${sw(r)}</span></label>`).join('')}</div><p class="small" id="vcmsg" style="margin:10px 0 0"></p></div>
+  <div class="vlist">${vs.map((v,i)=>`<details class="card vend" data-i="${i}" ${v.o?'open':''}><summary><span class="vr">${v.r?sw(v.r):'New vendor'}</span><span class="vn">${esc(v.n)}</span></summary><div class="vbody">
+  ${v.fixed?'':`<label>Type of vendor<input id="v${i}r" data-path="vendors.${i}.r" value="${esc(v.r)}" placeholder="Like: Photo booth"></label>`}
+  <label>Name or company<input id="v${i}n" data-path="vendors.${i}.n" value="${esc(v.n)}"></label>
+  <label>Email<input id="v${i}e" type="email" data-path="vendors.${i}.e" value="${esc(v.e)}"></label>
+  <label>Phone<input id="v${i}p" type="tel" data-path="vendors.${i}.p" value="${esc(v.p)}"></label>
+  <label>Instagram<div class="ig"><span>@</span><input id="v${i}i" data-path="vendors.${i}.i" value="${esc(v.i)}" autocapitalize="off"></div></label>
+  <a class="iglink" id="v${i}l" href="https://instagram.com/${encodeURIComponent(v.i||'')}" target="_blank" rel="noopener" ${v.i?'':'hidden'}>Open @${esc(v.i)} on Instagram</a>
+  ${v.r==='Venue'?'':`<div><button class="link" data-act="delv" data-i="${i}">Remove this vendor</button></div>`}</div></details>`).join('')}</div>
+  <button class="pri" data-act="addv">+ Add a vendor</button>
+  ${TOM?`<div class="tomonly vexp"><button data-act="vexport">Export Vendor List</button><span>Only you see this. Saves a file with every vendor's email and Instagram, with working links.</span></div>`:''}`;
+}
+
+// ---------- timeline ----------
+function rT(){
+  const tl=S.c.tl;
+  if(!tl.mode)return `<div class="tabhead"><h2>Timeline</h2><div class="gbar">This part is optional. Many planners build the day's timeline for you. Which fits?</div></div>
+  <div class="choice"><button data-act="tlmode" data-m="planner"><b>Our planner or coordinator is building our timeline</b><span>Add their contact and upload their timeline here when it's ready.</span></button><button data-act="tlmode" data-m="build"><b>We'll build it here</b><span>Start from scratch, or start from an example day and make it yours.</span></button></div>`;
+  if(tl.mode==='planner'){
+    const i=S.c.vendors.findIndex(v=>v.r==='Planner / Coordinator'),v=S.c.vendors[i]||{};
+    const tf=S.c.files.filter(f=>f.tl);
+    return `<div class="tabhead"><h2>Timeline</h2><div class="gbar">Your planner is building the timeline. Add their contact so we can work together, and upload their timeline when it's ready.</div></div>
+    <div class="card fields" style="margin-bottom:16px"><label>Planner or coordinator name<input id="pl-n" data-path="vendors.${i}.n" value="${esc(v.n)}"></label><div class="two"><label>Email<input id="pl-e" type="email" data-path="vendors.${i}.e" value="${esc(v.e)}"></label><label>Phone<input id="pl-p" type="tel" data-path="vendors.${i}.p" value="${esc(v.p)}"></label></div><p class="small" style="margin:0">They're also on your Vendor team.</p></div>
+    <label class="drop" id="tldrop"><b>Upload their timeline</b><span class="small">A PDF, a photo or a spreadsheet. Drop it here or tap to choose.</span><input type="file" id="tlup" multiple></label>
+    ${tf.length?`<ul class="flist">${tf.map(fileLi).join('')}</ul>`:''}
+    <p style="margin-top:16px"><button class="link" data-act="tlmode" data-m="build">Switch: we'll build it here instead</button></p>`;
+  }
+  const rows=tl.rows;
+  return `<div class="tabhead"><h2>Timeline</h2><div class="gbar">Add the moments of your day: a time, what's happening and where. Times go in 5-minute steps, and rows sort themselves by time. Once the day is mostly built, add Who and Notes.</div></div>
+  <div class="tools"><button data-act="examples">See example timelines</button><button data-act="tlpdf" ${rows.length?'':'disabled'}>Download PDF</button><button data-act="tlxls" ${rows.length?'':'disabled'}>Download Excel</button>${rows.length?`<button data-act="tlmore">${tl.more?'Hide Who and Notes':'Add Who and Notes columns'}</button>`:''}<button class="link" data-act="tlmode" data-m="planner">Switch: our planner is building it</button></div>
+  ${rows.length?`<div class="tl ${tl.more?'more':''}"><div class="tlr tlh"><span class="c-t">Start time</span><span class="c-s">Stop time</span><span class="c-e">What's happening</span><span class="c-p">Where</span>${tl.more?'<span class="c-w">Who</span><span class="c-n">Notes</span>':''}<span></span></div>${rows.map((r,i)=>`<div class="tlr"><select class="c-t" id="tl${i}t" data-path="tl.rows.${i}.t" aria-label="Start time">${TIMES.map(t=>`<option value="${t}" ${t===r.t?'selected':''}>${to12(t)}</option>`).join('')}</select><select class="c-s" id="tl${i}s" data-path="tl.rows.${i}.s" aria-label="Stop time"><option value="" ${r.s?'':'selected'}>Stop time</option>${TIMES.map(t=>`<option value="${t}" ${t===r.s?'selected':''}>${to12(t)}</option>`).join('')}</select><input class="c-e" id="tl${i}e" data-path="tl.rows.${i}.e" value="${esc(r.e)}" placeholder="What's happening" aria-label="What's happening"><input class="c-p" id="tl${i}p" data-path="tl.rows.${i}.p" value="${esc(r.p)}" placeholder="Where" aria-label="Where">${tl.more?`<input class="c-w" id="tl${i}w" data-path="tl.rows.${i}.w" value="${esc(r.w)}" placeholder="Who" aria-label="Who"><input class="c-n" id="tl${i}n" data-path="tl.rows.${i}.n" value="${esc(r.n)}" placeholder="Notes" aria-label="Notes">`:''}<button class="c-x" data-act="delrow" data-i="${i}" aria-label="Remove this row">&times;</button></div>`).join('')}</div>`
+  :`<div class="card" style="margin-bottom:14px"><p style="margin:0">Nothing here yet. Start from one of my example days, or add your first row.</p></div>`}
+  <button class="pri" data-act="addrow">Add a row</button>`;
+}
+function examples(){
+  openModal(`<h2>Example timelines</h2><p style="margin-top:10px">Real days I've photographed, with names taken out. Pick one to start from, then make it yours.</p>${S.ex.map((t,i)=>`<div class="ex"><h3>${esc(t.n)}</h3><p class="small" style="margin-top:6px">${esc(t.s)}</p><ol>${t.r.slice(0,6).map(r=>`<li><span>${esc(r[0])}</span><span>${sw(r[1])}</span></li>`).join('')}</ol>${t.r.length>6?`<details><summary class="small" style="cursor:pointer;margin-bottom:10px">See the whole day (${t.r.length} moments)</summary><ol>${t.r.slice(6).map(r=>`<li><span>${esc(r[0])}</span><span>${sw(r[1])}</span></li>`).join('')}</ol></details>`:''}<button class="pri" data-act="useex" data-i="${i}">Use as starting point</button></div>`).join('')||'<p>No examples yet.</p>'}`);
+}
+// Sort by start time. Same start: the shorter one goes first; rows with no stop time go last.
+const mins=t=>{if(!t)return null;const[h,m]=t.split(':').map(Number);return h*60+m};
+const dur=r=>{const a=mins(r.t),b=mins(r.s);if(a==null||b==null)return 1e9;let d=b-a;if(d<0)d+=1440;return d};
+const rowOrder=(a,b)=>(a.t||'99').localeCompare(b.t||'99')||dur(a)-dur(b);
+const sortRows=()=>S.c.tl.rows.sort(rowOrder);
+const span=r=>to12(r.t)+(r.s?' to '+to12(r.s):'');
+
+// ---------- files ----------
+function fileLi(f){const i=S.c.files.indexOf(f);const ext=(f.n.split('.').pop()||'').slice(0,4).toUpperCase();return `<li><span class="ftype">${esc(ext)}</span><span class="fname"><b>${TOM&&f.url?`<a href="${esc(f.url)}" target="_blank" rel="noopener">${esc(f.n)}</a>`:esc(f.n)}</b><span class="small">${kb(f.s)} · added by ${esc(f.by)} · ${esc(f.d)}</span></span><button class="link" data-act="delfile" data-i="${i}">Remove</button></li>`}
+function rF(){
+  return `<div class="tabhead"><h2>Files</h2><div class="gbar">Add anything that helps me plan: venue maps, your planner's timeline, inspiration photos. Everything you add comes straight to me.</div></div>
+  <label class="drop" id="fdrop"><b>Add files</b><span class="small" id="fstat">PDFs and photos, up to 25 MB each. Drop them here or tap to choose.</span><input type="file" id="fileup" multiple accept=".pdf,image/*,.doc,.docx,.xlsx,.xls,.csv,.txt"></label>
+  ${S.c.files.length?`<ul class="flist">${S.c.files.map(fileLi).join('')}</ul>`:'<p class="small">No files yet.</p>'}`;
+}
+async function addFiles(list,tl){
+  const files=[...list];if(!files.length)return;
+  const st=$('fstat')||$('tldrop')?.querySelector('.small');
+  for(const f of files){
+    if(f.size>25*1024*1024){if(st)st.textContent=`${f.name} is over 25 MB. Please send it to Tom another way.`;continue}
+    if(st)st.textContent=`Uploading ${f.name}...`;
+    try{
+      const data=await new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(String(r.result).split(',')[1]);r.onerror=no;r.readAsDataURL(f)});
+      const r=await M.api('upload',{id:S.c.id,name:f.name,mime:f.type,data,tl:!!tl});
+      if(r.err)throw new Error(r.err);S.c.files=r.files;S.c.base.files=snap(r.files);saved(S.c,r);
+    }catch(e){if(st)st.textContent=`${f.name} didn't upload. Check your connection and try again.`;return}
+  }
+  redraw();status('All changes saved');
+}
+
+// ---------- notes ----------
+function rN(){
+  return `<div class="tabhead"><h2>Notes from Tom</h2>${TOM?'<div class="tomonly">Only you see this: pin notes for the couple. They can reply.</div>':'<div class="gbar">Things I want you to have handy. Reply anytime.</div>'}</div>
+  ${TOM?`<div class="card tomcard" style="margin-bottom:14px"><label for="newnote" style="color:var(--ink)">New note</label><textarea id="newnote" rows="3" style="margin:8px 0"></textarea><button class="pri" data-act="addnote">Pin note</button></div>`:''}
+  <div class="notes">${S.c.notes.length?S.c.notes.map((n,i)=>`<div class="card"><div class="pin">Pinned by Tom · ${esc(n.d)}${TOM?` · <button class="link" data-act="delnote" data-i="${i}" style="padding:0">Remove</button>`:''}</div><p style="color:var(--ink);white-space:pre-wrap">${esc(n.t)}</p>${(n.r||[]).map(r=>`<div class="reply"><b>${esc(r.by)}</b> · <span class="small">${esc(r.d)}</span><br>${esc(r.t)}</div>`).join('')}<div class="rbox"><input id="rp-${i}" placeholder="Write a reply" aria-label="Reply to this note"><button data-act="reply" data-i="${i}">Reply</button></div></div>`).join(''):'<p class="small">No notes yet.</p>'}</div>
+  <div class="card home"><img src="${MONO}" alt="MOT icon"><div><h3>Put your portal on your home screen</h3><p class="small" style="margin:6px 0 0">iPhone: tap Share, then Add to Home Screen. Android: tap the menu, then Add to Home screen. It opens like an app.</p></div></div>`;
+}
+
+// ---------- consult notes (Tom only) ----------
+function rConsult(){
+  const c=S.c,v=f=>esc(c[f]||'');
+  return `<div class="tabhead"><h2>Consult notes</h2><p class="private tomonly">${svg('c')}<span>Only you see this. ${esc(c.p1)} and ${esc(c.p2)} never do, even with their link.</span></p></div>
+  <div class="card fields tomcard" style="margin-bottom:14px"><h3>Key information</h3>
+  <div class="two"><label>Person 1 first name<input id="cn-p1" data-path="p1" value="${v('p1')}"></label><label>Person 2 first name<input id="cn-p2" data-path="p2" value="${v('p2')}"></label></div>
+  <div class="two"><label>Phone<input id="cn-ph" type="tel" data-path="ph" value="${v('ph')}"></label><label>Email<input id="cn-em" type="email" data-path="em" value="${v('em')}"></label></div>
+  <div class="two"><label>Wedding date<input id="cn-d" type="date" data-path="date" value="${v('date')}"></label><label>Location<input id="cn-l" data-path="loc" value="${v('loc')}" placeholder="City, State"></label></div>
+  ${(()=>{let i=c.vendors.findIndex(x=>x.r==='Venue');if(i<0){c.vendors.unshift({id:'v-Venue',r:'Venue',n:'',e:'',p:'',i:'',fixed:true,o:true});i=0}return `<div class="two"><label>Venue<input id="cn-v" data-path="vendors.${i}.n" value="${esc(c.vendors[i].n||'')}"></label><span class="mapcell">${mapLink(c.vendors[i].n,c.loc,'cn-map')}</span></div>`})()}
+  <div class="two"><label>Working with a planner or coordinator?<select id="cn-pl" data-path="pl">${['Yes','No','Not sure yet'].map(o=>`<option ${o===c.pl?'selected':''}>${o}</option>`).join('')}</select></label><label>Planner name and contact<input id="cn-pln" data-path="pln" value="${v('pln')}"></label></div>
+  <label>Their inquiry message<textarea id="cn-inq" data-path="consult.inq" rows="4">${esc(c.consult.inq||'')}</textarea></label></div>
+  <div class="card fields tomcard" style="margin-bottom:14px"><h3><label for="cn-pkg">${c.stage==='client'||(isDone(c)&&c.key)?'Package Booked:':'Package I Pitched:'}</label></h3><input id="cn-pkg" data-path="consult.pkg" value="${esc(c.consult.pkg||'')}"></div>
+  <div class="card fields tomcard"><div class="vrow" style="justify-content:space-between;flex-wrap:wrap"><h3>Consult call</h3><span class="small" id="nsaved">Saves as you type</span></div>
+  <div id="cn-call" class="call" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Consult call notes" data-path="consult.call">${c.consult.call||''}</div><div><button class="pri" data-act="savenotes">Save</button></div></div>${c.key?rInterview():''}`;
+}
+// ---------- wedding day interview (Tom only) ----------
+function rInterview(){
+  return `<div class="card fields tomcard" id="interview" style="margin-top:14px"><h3>Wedding day interview</h3>
+  <p style="margin:0;color:var(--ink)">A five minute talk with Claude about how the day went, while it's fresh.</p>
+  <ol class="ivsteps"><li><b>Before you drive,</b> tap the button. It copies the interview for ${esc(couple())} and opens Claude.</li><li>Paste it, send it, then start voice mode. Talk hands-free, and leave your phone alone until you're parked.</li><li><b>Once you're parked,</b> type "write it up". Copy what Claude writes and paste it below.</li></ol>
+  <div><a class="btn pri" id="ivgo" data-act="interview" href="https://claude.ai/new" target="_blank" rel="noopener">Copy interview and open Claude</a></div><p class="small" id="ivmsg" role="status" style="margin:0">Claude gets their names, date, venue, timeline and vendor names. Nothing from your consult notes.</p>
+  <details class="ivd"><summary>See what Claude is told</summary><textarea id="ivtext" readonly rows="10" aria-label="Interview instructions">${esc(interviewText())}</textarea></details>
+  <label>What you said<textarea id="cn-recap" data-path="recap.t" rows="5" placeholder="Paste the write-up from Claude here, or type your own notes.">${esc(S.c.recap.t||'')}</textarea></label></div>`;
+}
+function interviewText(){
+  const c=S.c,v=(c.vendors.find(x=>x.r==='Venue')||{}).n,rows=(c.tl.rows||[]).filter(r=>r.e).map(r=>`- ${to12(r.t)}: ${r.e}${r.p?` (${r.p})`:''}`),team=c.vendors.filter(x=>x.n&&x.r!=='Venue').map(x=>`- ${nm(x.r)}: ${x.n}`);
+  return `Interview me about the wedding I just photographed. I'm Tom, a wedding photographer. I want to catch the moments while they're fresh, so I can use them later in a blog post, a Reel or a carousel.
+
+THE WEDDING
+Couple: ${couple()}
+Date: ${fmtLong(c.date)}
+Venue: ${v||'Not listed'}${c.loc?`, ${c.loc}`:''}
+${rows.length?`Planned timeline:\n${rows.join('\n')}`:'Planned timeline: not listed'}
+${team.length?`Vendors:\n${team.join('\n')}\n`:''}
+HOW TO TALK WITH ME
+- We're using voice, and I may be driving. Never ask me to look at, tap, read or type anything.
+- Ask one short question at a time, then wait. Pauses are fine.
+- Keep it to about five minutes, around eight questions.
+- When something sounds special, ask one follow-up: what did it look like, who was there, what was said?
+- The timeline is only the plan. Let me tell you what really happened, and never fill in details I didn't say.
+- If I say "off the record", leave that part out of everything.
+
+WHAT TO ASK ABOUT
+1. The moment I can't stop thinking about
+2. Something that happened only at this wedding
+3. A quiet or touching moment, and who was in it
+4. What made them laugh
+5. Anything that would make a good Reel or carousel
+6. A photo I can't wait to edit, and the story behind it
+7. Vendors who stood out
+8. What surprised me, or what people should know about this couple
+
+When we're done, say a short goodbye and nothing else.
+
+WHEN I TYPE "write it up"
+Write one message I can copy, in plain text, with these parts:
+- Best moments: five or fewer, each with the detail that makes it special
+- Ideas: which moments fit a blog post, a Reel or a carousel
+- Vendors to thank
+- Everything I said: each question and my full answer in my own words, only cleaned up for "um" and repeats
+Use only what I told you. Don't use em dashes.
+
+Start now with a quick hello and your first question.`;
+}
+
+// ---------- downloads ----------
+const libs={};
+function lib(url,g){return libs[url]||(libs[url]=new Promise((ok,no)=>{if(window[g])return ok(window[g]);const s=document.createElement('script');s.src=url;s.onload=()=>ok(window[g]);s.onerror=()=>{delete libs[url];no(new Error('lib'))};document.head.appendChild(s)}))}
+const JSPDF='https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js',XLSXJS='https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js';
+const L1=s=>String(s??'').replace(/[\u2018\u2019]/g,"'").replace(/[\u201C\u201D]/g,'"').replace(/\u2026/g,'...').replace(/[\u2013\u2014]/g,'-').replace(/[^\x00-\xFF]/g,'');
+function saveBlob(blob,name){const u=URL.createObjectURL(blob);const a=document.createElement('a');a.href=u;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),4000)}
+async function makePdf(title,draw){
+  const{jsPDF}=await lib(JSPDF,'jspdf');const d=new jsPDF({unit:'pt',format:'letter'});const W=612,H=792,Mg=54;let y=Mg;
+  const need=h=>{if(y+h>H-Mg){d.addPage();y=Mg}};
+  const text=(s,size,style,ind=0,col=[36,35,32])=>{d.setFont('times',style);d.setFontSize(size);d.setTextColor(...col);for(const ln of d.splitTextToSize(L1(s),W-2*Mg-ind)){need(size*1.3);d.text(ln,Mg+ind,y+size);y+=size*1.3}};
+  const gap=n=>{y+=n};
+  text(couple(),24,'normal');text(`${title} · ${fmtLong(S.c.date)} · ${S.c.loc}`,11,'normal',0,[125,125,125]);gap(16);
+  draw({d,text,gap,need,get y(){return y},set y(v){y=v},Mg});
+  d.save(`${couple()} - ${title}.pdf`);
+}
+async function dl(btn,fn){if(M.preview){alertBox(M.preview);return}const t=btn.textContent;btn.textContent='Preparing...';btn.disabled=true;try{await fn()}catch(e){btn.textContent="Couldn't make the file. Try again.";setTimeout(()=>{btn.textContent=t;btn.disabled=false},2500);return}btn.textContent=t;btn.disabled=false}
+const qPdf=()=>{const w=curW(),list=curList(),A=S.c[curPart()];return makePdf(QN[w],({text,gap})=>{
+  const ans=q=>{const v=A[q.id];if(!answered(q,A))return null;if(typeof v==='string')return v;const o=q.o||[];const pk=(q.k==='m'?v.c||[]:v.c!=null?[v.c]:[]).map(j=>nm(o[j]));if(v.x?.trim())pk.push('Other: '+v.x);return pk.join('\n')};
+  for(const s of sections(list)){const qs=s.items.filter(isQ);if(!qs.length)continue;gap(8);text(nm(s.t),15,'bold');gap(4);
+    for(const q of qs){text(nm(q.t.replace(/\s*\*$/,'')),11.5,'bold');const a=ans(q);a==null?text('Not answered yet',11.5,'italic',0,[125,125,125]):text(a,11.5,'normal');gap(8)}}
+})};
+const tlPdf=()=>makePdf('Timeline',p=>{
+  for(const r of S.c.tl.rows){p.need(18);const y0=p.y;p.d.setFont('times','bold');p.d.setFontSize(12);p.d.setTextColor(36,35,32);p.d.text(to12(r.t),p.Mg,y0+12);if(r.s){p.d.setFont('times','normal');p.d.setFontSize(10.5);p.d.setTextColor(125,125,125);p.d.text('to '+to12(r.s),p.Mg,y0+25)}
+    p.text(r.e||' ',12,'normal',78);const sub=[r.p,r.w,r.n].filter(Boolean).join(' · ');if(sub)p.text(sub,10.5,'normal',78,[125,125,125]);if(r.s)p.y=Math.max(p.y,y0+30);p.gap(6)}
+});
+// Portraits as one color-coded Excel sheet: yellow = Person 1, green = Person 2, blue = both families
+async function sXls(){
+  const X=await lib(XLSXJS,'XLSX'),c=S.c,ex=c.ex||{};
+  const FILL={1:'FBF3D2',2:'E3F1E4',3:'E2ECF8'},EDGE={1:'C7A53B',2:'6B9F72',3:'6B8FC2'},LBL={1:`${c.p1}'s family`,2:`${c.p2}'s family`,3:'Both families together'};
+  const font=(o={})=>({name:'Georgia',sz:11,...o}),thin=col=>({style:'thin',color:{rgb:col}});
+  const cell=(v,o={})=>({v:v==null?'':String(v),t:'s',s:{font:font(o.font),alignment:{vertical:'top',wrapText:true},...(o.f?{fill:{patternType:'solid',fgColor:{rgb:FILL[o.f]}},border:{top:thin(EDGE[o.f]),bottom:thin(EDGE[o.f]),left:thin(EDGE[o.f]),right:thin(EDGE[o.f])}}:{})}});
+  const head=t=>[cell(t,{font:{bold:true,sz:14}})],rows=[],merges=[];
+  const lines=t=>String(t||'').split('\n').map(x=>x.trim()).filter(Boolean);
+  const two=(a,b)=>{const A=lines(a),B=lines(b);for(let i=0;i<Math.max(A.length,B.length,1);i++)rows.push([cell(''),cell(A[i]||'',{f:1}),cell(B[i]||'',{f:2})])};
+  const para=t=>{rows.push([cell(''),cell(t||'(nothing yet)')]);merges.push({s:{r:rows.length-1,c:1},e:{r:rows.length-1,c:2}})};
+  rows.push([cell(`${couple()} - Portraits`,{font:{bold:true,sz:18}})]);
+  rows.push([cell(`Printed ${new Date().toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'})}. Yellow is ${c.p1}'s family, green is ${c.p2}'s family, blue is both families together.`,{font:{italic:true,color:{rgb:'7D7D7D'}}})]);merges.push({s:{r:1,c:0},e:{r:1,c:2}});
+  rows.push([]);rows.push(head("Who's in your family photos"));
+  rows.push([cell(''),cell(LBL[1],{f:1,font:{bold:true}}),cell(LBL[2],{f:2,font:{bold:true}})]);two(ex.people1??ex.people,ex.people2);
+  rows.push([]);rows.push(head('Shot list'));
+  rows.push([cell('#',{font:{bold:true}}),cell("Who's in the photo",{font:{bold:true}}),cell('Group',{font:{bold:true}})]);
+  const shots=c.shots.filter(x=>x.t&&String(x.t).trim());
+  shots.forEach((x,i)=>rows.push([cell(i+1,{f:x.f}),cell(x.t,{f:x.f}),cell(LBL[x.f]||'',{f:x.f})]));
+  if(!shots.length)para('(no groups yet)');
+  rows.push([]);rows.push(head('Wedding Party'));
+  rows.push([cell(''),cell(`${c.p1}'s wedding party`,{f:1,font:{bold:true}}),cell(`${c.p2}'s wedding party`,{f:2,font:{bold:true}})]);two(ex.wp1,ex.wp2);
+  rows.push([cell(''),cell('Wedding party photos',{font:{bold:true}})]);para(ex.wp);
+  rows.push([]);rows.push(head('Mobility notes'));para(ex.mob);
+  const ws=X.utils.aoa_to_sheet(rows);ws['!cols']=[{wch:5},{wch:58},{wch:34}];ws['!merges']=merges;
+  const wb=X.utils.book_new();X.utils.book_append_sheet(wb,ws,'Portraits');
+  const out=X.write(wb,{bookType:'xlsx',type:'array'});
+  saveBlob(new Blob([out],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),`${couple()} - Portraits.xlsx`);
+}
+async function tlXls(){
+  const X=await lib(XLSXJS,'XLSX');
+  const ws=X.utils.aoa_to_sheet([["Start time","Stop time","What's happening","Where","Who","Notes"],...S.c.tl.rows.map(r=>[to12(r.t),to12(r.s),r.e,r.p,r.w,r.n])]);
+  ws['!cols']=[{wch:10},{wch:10},{wch:44},{wch:26},{wch:20},{wch:34}];
+  const wb=X.utils.book_new();X.utils.book_append_sheet(wb,ws,'Timeline');
+  const out=X.write(wb,{bookType:'xlsx',type:'array'});
+  saveBlob(new Blob([out],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),`${couple()} - Timeline.xlsx`);
+}
+
+// ---------- vendor list export (Tom only) ----------
+const VSHORT={'Planner / Coordinator':'Planner'};
+function vRows(){
+  return S.c.vendors.filter(v=>v.n||v.e).map(v=>({type:nm(VSHORT[v.r]||v.r||'Vendor').toUpperCase(),n:v.n||'',e:(v.e||'').trim(),i:(v.i||'').replace(/^@+/,'').trim()}));
+}
+function rtfEsc(t){return String(t).replace(/[\\{}]/g,m=>'\\'+m).replace(/[^\x00-\x7f]/g,ch=>{const c=ch.charCodeAt(0);return '\\u'+(c>32767?c-65536:c)+'?'})}
+const rtfLink=(url,text)=>`{\\field{\\*\\fldinst{HYPERLINK "${rtfEsc(url)}"}}{\\fldrslt{\\cf1\\ul ${rtfEsc(text)}\\ulnone\\cf0}}}`;
+function vRtf(){
+  const rows=vRows(),out=['{\\rtf1\\ansi\\deff0{\\fonttbl{\\f0 Georgia;}}{\\colortbl;\\red26\\green85\\blue170;}\\f0\\fs24',`{\\b\\fs32 ${rtfEsc(couple())} - Vendor List}\\par\\par`,'{\\b VENDOR EMAILS}\\par'];
+  rows.forEach(r=>out.push(`${rtfEsc(r.n||r.type)}: ${r.e?rtfLink('mailto:'+r.e,r.e):'(no email yet)'}\\par`));
+  out.push('\\par{\\b VENDORS AND INSTAGRAM}\\par');
+  rows.filter(r=>r.n).forEach(r=>out.push(`${rtfEsc(r.type)}: ${rtfEsc(r.n)}${r.i?' '+rtfLink('https://instagram.com/'+encodeURIComponent(r.i),'@'+r.i):''}\\par`));
+  out.push('}');return out.join('\n');
+}
+function vExport(){
+  const rows=vRows(),name=`${couple()} - Vendor List.rtf`;
+  if(!rows.length){alertBox('No vendors with a name or email yet.');return}
+  if(M.preview){
+    openModal(`<h2>Export Vendor List</h2><p class="small" style="margin-top:6px">Downloads are turned off on this testing site. On the live portal this saves "${esc(name)}". Here is what's inside:</p>
+    <div class="vprev"><p><b>VENDOR EMAILS</b></p>${rows.map(r=>`<p>${esc(r.n||r.type)}: ${r.e?`<a href="mailto:${esc(r.e)}">${esc(r.e)}</a>`:'(no email yet)'}</p>`).join('')}
+    <p style="margin-top:14px"><b>VENDORS AND INSTAGRAM</b></p>${rows.filter(r=>r.n).map(r=>`<p>${esc(r.type)}: ${esc(r.n)}${r.i?` <a href="https://instagram.com/${encodeURIComponent(r.i)}" target="_blank" rel="noopener">@${esc(r.i)}</a>`:''}</p>`).join('')}</div>`);return}
+  saveBlob(new Blob([vRtf()],{type:'application/rtf'}),name);
+}
+
+// ---------- portal shell ----------
+const tabsFor=()=>TABS.filter(t=>t[0]!=='c'||TOM);
+function badge(k){return {h:'',q:qProg(S.q,S.c.ans)[2]+'%',s:S.c.shots.filter(x=>x.t.trim()).length,v:vFilled(),t:S.c.tl.mode==='planner'?'Planner':S.c.tl.mode?S.c.tl.rows.length:'Optional',f:S.c.files.length,n:S.c.notes.length,c:'Only you'}[k]}
+function rTab(){return ({h:rH,q:rQ,s:rS,v:rV,t:rT,f:rF,n:rN,c:rConsult})[S.tab]()}
+// A plain stand-in until the couple adds their photo.
+const SIL=['data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 400 500%22 preserveAspectRatio=%22xMidYMax slice%22%3E%3Cdefs%3E%3ClinearGradient id=%22s%22 x1=%220%22 y1=%220%22 x2=%220%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%23b9b3a8%22/%3E%3Cstop offset=%221%22 stop-color=%22%23f0dcc4%22/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width=%22400%22 height=%22500%22 fill=%22url%28%23s%29%22/%3E%3Cg%3E%3Ccircle cx=%22292%22 cy=%22196%22 r=%2226%22 fill=%22%23fff%22 opacity=%22.55%22/%3E%3Cpath d=%22M0 310L62 250 96 272 168 168 196 204 214 192 282 282 330 252 400 304V500H0z%22 fill=%22%23a39e98%22/%3E%3Cpath d=%22M168 168l-30 44 18-8 10 14 14-12 12 10 4-12z%22 fill=%22%23fff%22 opacity=%22.6%22/%3E%3Cpath d=%22M0 352C60 322 110 342 160 326S290 304 400 346V500H0z%22 fill=%22%237d786f%22/%3E%3Cpath d=%22M0 402C90 366 190 372 400 408V500H0z%22 fill=%22%2356524a%22/%3E%3Cpath d=%22M0 462C120 428 260 432 400 466V500H0z%22 fill=%22%232b2925%22/%3E%3Cg fill=%22%232b2925%22%3E%3Ccircle cx=%22186%22 cy=%22345%22 r=%2210%22/%3E%3Cpath d=%22M174 360q12-7 24 0l3 40-4 48h-9l-2-40-3 40h-9l-3-48z%22/%3E%3Ccircle cx=%22217%22 cy=%22352%22 r=%229.500%22/%3E%3Cpath d=%22M206 367q11-7 22 0l3 37-4 44h-8l-2-36-3 36h-8l-3-44z%22/%3E%3Cpath d=%22M196 366l16 22-4 5-15-16z%22/%3E%3C/g%3E%3C/g%3E%3C/svg%3E',
+'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 400 500%22 preserveAspectRatio=%22xMidYMax slice%22%3E%3Cdefs%3E%3ClinearGradient id=%22s%22 x1=%220%22 y1=%220%22 x2=%220%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%23a9b0b3%22/%3E%3Cstop offset=%221%22 stop-color=%22%23e9e2d8%22/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width=%22400%22 height=%22500%22 fill=%22url%28%23s%29%22/%3E%3Cg transform=%22translate%28400 0%29 scale%28-1 1%29%22%3E%3Ccircle cx=%22292%22 cy=%22196%22 r=%2226%22 fill=%22%23fff%22 opacity=%22.55%22/%3E%3Cpath d=%22M0 310L62 250 96 272 168 168 196 204 214 192 282 282 330 252 400 304V500H0z%22 fill=%22%2398a0a1%22/%3E%3Cpath d=%22M168 168l-30 44 18-8 10 14 14-12 12 10 4-12z%22 fill=%22%23fff%22 opacity=%22.6%22/%3E%3Cpath d=%22M0 352C60 322 110 342 160 326S290 304 400 346V500H0z%22 fill=%22%23727a79%22/%3E%3Cpath d=%22M0 402C90 366 190 372 400 408V500H0z%22 fill=%22%234d5452%22/%3E%3Cpath d=%22M0 462C120 428 260 432 400 466V500H0z%22 fill=%22%23262a29%22/%3E%3Cg fill=%22%23262a29%22%3E%3Ccircle cx=%22186%22 cy=%22345%22 r=%2210%22/%3E%3Cpath d=%22M174 360q12-7 24 0l3 40-4 48h-9l-2-40-3 40h-9l-3-48z%22/%3E%3Ccircle cx=%22217%22 cy=%22352%22 r=%229.500%22/%3E%3Cpath d=%22M206 367q11-7 22 0l3 37-4 44h-8l-2-36-3 36h-8l-3-44z%22/%3E%3Cpath d=%22M196 366l16 22-4 5-15-16z%22/%3E%3C/g%3E%3C/g%3E%3C/svg%3E'];
+// big = the sharp copy for the header; cards use the small one
+const pic=(c,big)=>c&&c.photo?(big&&c.photoL)||c.photo:SIL[c&&c.id?c.id.charCodeAt(0)%2:0];
+function rPortal(){
+  const c=S.c;
+  return `${TOM?`<div class="topbar"><div><button data-act="toover">&larr; Tom's Overview</button></div></div>`:''}<header class="band"><div class="hd"><button class="cphoto" data-act="photo" aria-label="Add or change the photo of ${esc(c.p1)} and ${esc(c.p2)}" title="Add or change the photo"><img src="${pic(c,1)}" alt=""><span class="plus" aria-hidden="true">+</span></button><div class="who"><h1>${esc(c.p1)} &amp; ${esc(c.p2)}</h1><p>${fmtLong(c.date)} · ${esc(c.loc)}</p><p class="sub">${c.date?`<span class="days">${daysTo(c.date)>=0?daysTo(c.date)+' days to go':(-daysTo(c.date))+' days since wedding'}</span> · `:''}<span id="saved">All changes saved</span></p></div><img class="mono" src="${MONO}" alt="MOT Photography"></div></header>
+  <div class="shell"><nav class="tabs" aria-label="Portal sections">${tabsFor().map(([k,l,sh])=>`<button data-tab="${k}" ${S.tab===k?'aria-current="page"':''}>${svg(k)}<span class="lg">${l}</span><span class="sh">${sh}</span><small id="b-${k}">${badge(k)}</small></button>`).join('')}</nav><main id="main">${rTab()}</main></div>`;
+}
+function grow(){document.querySelectorAll('li.shot textarea,#cn-inq,#cn-recap').forEach(t=>{t.style.height='auto';t.style.height=t.scrollHeight+2+'px'})}
+function redraw(){const m=$('main');if(S.view==='portal'&&m){m.innerHTML=rTab();updProg();grow();navSync()}else render()}
+function updProg(){
+  if(S.view!=='portal'||!S.c)return;
+  tabsFor().forEach(([k])=>{const b=$('b-'+k);if(b)b.textContent=badge(k)});
+  const[a,t,p]=qProg();if($('qbar')){$('qbar').style.width=p+'%';$('qcount').textContent=qText(a,t)}
+  sections().forEach((s,i)=>{const el=$('sc-'+i);if(!el)return;const qs=s.items.filter(isQ),d=qs.filter(q=>answered(q)).length;el.textContent=qs.length?`${d} of ${qs.length}`:'';el.className=qs.length&&d===qs.length?'ok':''});
+}
+// ---------- couple photo ----------
+function photoModal(first){
+  openModal(`<h2>${first?'Add a photo of the two of you':'Your photo'}</h2><p style="margin-top:10px">${first?"I'd love a photo of the two of you. It shows at the top of your portal.":'Choose a photo from your phone or computer. It replaces the one there now.'}</p><p>Please pick a close-up of your faces.</p>
+  <div class="prow"><label class="btn pri" for="photoin">Choose a photo</label><input type="file" id="photoin" accept="image/*" class="vh">${first?'<button data-act="mclose">Will do later</button>':''}</div><p class="small" id="pmsg"></p>`);
+}
+// Makes two copies of their photo: small for the cards, large for the header.
+async function shrink(file){
+  const url=URL.createObjectURL(file);
+  try{
+    const img=new Image();await new Promise((ok,no)=>{img.onload=ok;img.onerror=no;img.src=url});
+    const fit=(max,q,limit)=>{
+      for(let i=0;i<9;i++){const s=Math.min(1,max/Math.max(img.naturalWidth,img.naturalHeight)),w=Math.round(img.naturalWidth*s),h=Math.round(img.naturalHeight*s);
+        const cv=document.createElement('canvas');cv.width=w;cv.height=h;const g=cv.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,w,h);g.drawImage(img,0,0,w,h);
+        const out=cv.toDataURL('image/jpeg',q);if(out.length<limit)return out;max*=.84;q=Math.max(.6,q-.05)}
+      throw new Error('big')};
+    return {s:fit(560,.86,46000),l:fit(1600,.84,310000)};
+  }finally{URL.revokeObjectURL(url)}
+}
+async function setPhoto(f){
+  if(!f)return;const c=S.c,m=$('pmsg'),say=t=>{if(m)m.textContent=t};say('Getting your photo ready...');
+  let p;try{p=await shrink(f)}catch(e){say("That photo didn't work. Try a JPG or PNG photo.");return}
+  say('Saving your photo...');
+  try{const r=await M.api('photo',{id:c.id,s:p.s,l:p.l});c.photo=p.s;c.photoL=p.l;saved(c,r);closeModal();const im=document.querySelector('.cphoto img');if(im)im.src=p.l}
+  catch(e){say("Your photo didn't save. Check your connection and try again.")}
+}
+
+// ---------- Tom's Overview ----------
+const linkFor=k=>{const u=S.set.portalUrl||'';return u?u+(u.includes('?')?'&':'?')+'k='+k:''};
+const MT=[['couples','Couples'],['bw','Wedding Qs'],['be','Engagement Qs'],['tpl','Consult script'],['settings','Settings']];
+function rOverview(){
+  const lc=S.mtab==='couples'&&S.mn!=null&&S.c?S.c:null;
+  if(lc){const d=inqDays({inqAt:lc.misc&&lc.misc.inqAt,retAt:lc.misc&&lc.misc.retAt});
+    return `<div class="topbar"><div><button data-act="back">&larr; Tom's Overview</button></div></div><header class="band"><div class="hd"><button class="cphoto" data-act="photo" aria-label="Add or change the photo of ${esc(lc.p1)} and ${esc(lc.p2)}" title="Add or change the photo"><img src="${pic(lc,1)}" alt=""><span class="plus" aria-hidden="true">+</span></button><div class="who"><h1>${esc(lc.p1)} &amp; ${esc(lc.p2)}</h1><p>${[lc.date?fmtLong(lc.date):'Date not set',esc(lc.loc||'Location not set')].join(' · ')}</p><p class="sub">${d!=null?`<span class="inqhd"><b>${d}</b> ${d===1?'day':'days'} since inquiry</span>`:''}<span id="saved">All changes saved</span></p></div><img class="mono" src="${MONO}" alt="MOT Photography"></div></header>
+  <div class="mtop">${rConsult()}</div>`}
+  return `<header class="band"><div class="hd"><div class="who"><h1>Tom's Overview</h1><p>Only you can open this page, signed in as your work Google account.</p></div><img class="mono" src="${MONO}" alt="MOT Photography"></div></header>
+  <div class="mtop"><div class="mbar"><div class="seg">${MT.map(([k,l])=>`<button data-act="mtab" data-m="${k}" aria-pressed="${S.mtab===k}">${l}</button>`).join('')}</div>
+  ${S.mtab==='couples'&&S.mn==null?`<div class="nl"><button class="pri" data-act="newlead">New lead</button><p class="small">Starts a file for a new inquiry: their details plus a fresh copy of your consult script. No portal link or Drive folder until you mark them Booked.</p></div>`:''}</div>
+  ${S.mtab==='couples'?rCouples():S.mtab==='bw'?rBank('w'):S.mtab==='be'?rBank('e'):S.mtab==='tpl'?rTpl():rSet()}</div>`;
+}
+// Archived couples sort by wedding date. No date goes last.
+const byWedding=(a,b)=>!a.date||!b.date?(a.date?-1:b.date?1:0):(S.ao==='old'?1:-1)*a.date.localeCompare(b.date);
+function rArchived(list){
+  if(!list.length)return '';
+  const years=[...new Set(list.map(c=>c.date?c.date.slice(0,4):''))];
+  return `<div class="seg ao" role="group" aria-label="Order">${[['new','Newest wedding first'],['old','Oldest wedding first']].map(([k,l])=>`<button data-act="ao" data-m="${k}" aria-pressed="${(S.ao||'new')===k}">${l}</button>`).join('')}</div>
+  ${years.map(y=>{const l=list.filter(c=>(c.date||'').slice(0,4)===y);return `<h3 class="rgrp">${y||'No wedding date'} <span class="small">(${l.length})</span></h3>${l.map(card).join('')}`}).join('')}`;
+}
+function rCouples(){
+  const newest=(a,b)=>(b.retAt||b.date||'').localeCompare(a.retAt||a.date||'');
+  const list=S.list.filter(c=>c.stage===S.cf).sort((a,b)=>S.cf==='retired'?newest(a,b):S.cf==='archived'?byWedding(a,b):S.cf==='lead'?(b.inqAt||b.u||'').localeCompare(a.inqAt||a.u||''):(a.date||'9').localeCompare(b.date||'9'));
+  const n=k=>S.list.filter(c=>c.stage===k).length;
+  const sub={lead:'Newest inquiries. No portal link until they book.',client:'Booked couples, soonest wedding first. Click any part to jump to it.',retired:"Links are off. Backed up once a month. Newest first.",archived:'Finished and put away. Links are off and backups have stopped.'}[S.cf];
+  return `<div class="mbar"><div class="seg">${[['lead','Leads'],['client','Clients'],['retired','Retired'],['archived','Archived']].map(([k,l])=>`<button data-act="cf" data-m="${k}" aria-pressed="${S.cf===k}">${l} (${n(k)})</button>`).join('')}</div><span class="small">${sub}</span></div>
+  ${list.length?'':'<p class="small">Nobody here right now.</p>'}
+  ${S.cf==='archived'?rArchived(list):S.cf==='retired'?[['Completed',list.filter(c=>!isLost(c))],['Lost',list.filter(isLost)]].map(([h,l])=>`<h3 class="rgrp">${h} <span class="small">(${l.length})</span></h3>${l.length?l.map(card).join(''):'<p class="small">Nobody here yet.</p>'}`).join(''):list.map(card).join('')}`;
+}
+// Lost: retired before they booked. Completed: retired after they were a client.
+const isDone=c=>c.stage==='retired'||c.stage==='archived';
+const isLost=c=>c.prev?c.prev==='lead':c.why==="Didn't book";
+// Days since the inquiry came in. It stops on the day they are retired.
+function inqDays(c){const a=c.inqAt?new Date(c.inqAt):null;if(!a||isNaN(a))return null;const b=c.retAt?new Date(c.retAt):new Date();return Math.max(0,Math.floor((b-a)/864e5))}
+const dayPill=(c,stop)=>{const d=inqDays(c);return d==null?'':`<div class="inqd${stop?' stopped':''}" title="${stop?'Stopped counting when retired':'Days since the inquiry came in'}"><b>${d}</b><span>${d===1?'day':'days'} since inquiry</span></div>`};
+const longDay=t=>{const d=t?new Date(t):null;return d&&!isNaN(d)?d.toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}):''};
+// Days till, or since, the wedding. Called off before the day: nothing to count.
+function wedDays(c){if(!c.date)return 'Days till wedding: TBD';const d=daysTo(c.date),n=Math.abs(d),w=n===1?'day':'days';
+  return d===0?'Wedding day is today':d<0?`${n} ${w} since wedding`:isDone(c)?'':`${n} ${w} till wedding`}
+// Opens Apple Maps with directions to the venue.
+const mapUrl=(v,loc)=>'https://maps.apple.com/?daddr='+encodeURIComponent([v,loc].map(x=>String(x||'').trim()).filter(Boolean).join(', '))+'&dirflg=d';
+const hasVenue=v=>!!String(v||'').trim()&&!/^tbd$/i.test(String(v).trim());
+const mapLink=(v,loc,id)=>`<a class="map"${id?` id="${id}"`:''} target="_blank" rel="noopener" href="${esc(mapUrl(v,loc))}"${hasVenue(v)?'':' hidden'} title="Directions in Apple Maps">${svg('pin')}${id?'Directions in Apple Maps':esc(v)}</a>`;
+function card(c){const id=esc(c.id),go=c.stage==='lead'?'notes':'open';
+  const plain=c.stage==='lead',inq=plain||(isDone(c)&&isLost(c)),or=(l,v)=>v?esc(v):l+': TBD',wd=wedDays(c);
+  // One fact per row, always in the same order.
+  const rows=`<p>${c.date?fmtShort(c.date):'Date: TBD'}</p>${inq?dayPill(c,!plain)||'<p>Days since inquiry: TBD</p>':wd?`<p>${wd}</p>`:''}<p>${or('Location',c.loc)}</p><p>${hasVenue(c.venue)?mapLink(c.venue,c.loc):'Venue: TBD'}</p><p class="pkg">Package: ${esc(c.pkg)||'TBD'}</p>`;
+  const head=()=>`<div class="cid">${plain?`<span class="cpic"><img src="${pic(c)}" alt=""></span>`:`<button class="cpic" data-act="${go}" data-id="${id}" aria-label="Open ${esc(c.p1)} and ${esc(c.p2)}"><img src="${pic(c)}" alt=""></button>`}<div><h3>${plain?`<span class="namelink">${esc(c.p1)} &amp; ${esc(c.p2)}</span>`:`<button class="namelink" data-act="${go}" data-id="${id}">${esc(c.p1)} &amp; ${esc(c.p2)}</button>`}</h3>${rows}`;
+  if(c.stage==='lead')return `<article class="card cpl leadc" data-act="notes" data-id="${id}">${head()}<p class="last">Inquiry: ${esc(longDay(c.inqAt)||c.got)||'TBD'}</p></div></div>
+  <div class="inq">${esc(c.inq)||'No inquiry message saved.'}</div>
+  <div class="cact"><button class="pri" data-act="notes" data-id="${id}">Consult notes</button><button data-act="book" data-id="${id}">Booked</button><button data-act="retire" data-id="${id}">Didn't book</button></div></article>`;
+  if(c.stage==='retired')return `<article class="card cpl retc">${head()}<p class="last">${esc(c.why||'')}${c.retAt?'<br>Retired '+longDay(c.retAt):''}</p></div></div><div></div>
+  <div class="cact"><button data-act="notes" data-id="${id}">Consult notes</button><button data-act="unretire" data-id="${id}">Bring back</button><button data-act="archive" data-id="${id}">Archive</button></div></article>`;
+  if(c.stage==='archived'){const wipe=new Date(new Date(c.arcAt).getTime()+30*864e5);
+    return `<article class="card cpl retc">${head()}<p class="last">${esc(c.why||'')}<br>Archived ${longDay(c.arcAt)}${c.wiped?'':`<br>Old backups delete ${longDay(wipe)}`}</p></div></div><div></div>
+  <div class="cact"><button class="pri" data-act="open" data-id="${id}">Open portal</button><button data-act="notes" data-id="${id}">Consult notes</button><button data-act="reinstate" data-id="${id}">Reinstate</button></div></article>`}
+  const m=c.prog,mt=(l,val,p,tab,qs)=>`<button class="m" data-act="open" data-id="${id}" data-go="${tab}"${qs?` data-qs="${qs}"`:''} aria-label="Open ${esc(c.p1)} and ${esc(c.p2)}: ${l}, ${esc(val)}"><span class="ml">${l}</span><span class="bar"><i style="width:${p}%"></i></span><b>${esc(val)}</b></button>`;
+  const since=c.date?-daysTo(c.date):-1,talk=since>=0&&since<=30&&!c.recap; // from the wedding day until the interview is saved
+  return `<article class="card cpl">${head()}<p class="last">Last changed: ${longDay(c.u)||'TBD'}</p></div></div>
+  <div class="meters">${mt('Wedding Qs',m.q+'%',m.q,'q','w')}${m.e!=null?mt('Engagement Qs',m.e+'%',m.e,'q','e'):`<button class="m off" data-act="open" data-id="${id}" data-go="q" aria-label="Open ${esc(c.p1)} and ${esc(c.p2)}: Engagement Qs, inactive"><span class="ml">Engagement Qs</span><b>Inactive</b></button>`}${mt('Portraits',`${m.s} groups`,m.s?100:0,'s')}${mt('Vendors',`${m.v} vendors`,Math.min(100,m.v*20),'v')}${mt('Timeline',m.t,m.t==='Not started'?0:100,'t')}${mt('Files',`${m.f} files`,m.f?100:0,'f')}</div>
+  <div class="cact">${talk?`<button class="pri talk" data-act="open" data-id="${id}" data-go="c" data-to="interview">Day interview</button>`:''}<button class="${talk?'':'pri'}" data-act="open" data-id="${id}">Open portal</button><button data-act="open" data-id="${id}" data-go="c">Consult notes</button><button data-act="copy" data-id="${id}">Copy link</button><button data-act="retire" data-id="${id}">Retire</button></div></article>`;
+}
+function rBank(b){
+  const list=b==='e'?S.eq:S.q,name=b==='e'?'engagement':'wedding';let n=0;
+  const tok=s=>esc(s).split(P1).join('<em>Person 1</em>').split(P2).join('<em>Person 2</em>');
+  const short=s=>esc(nm(s,'Person 1','Person 2').slice(0,60));
+  const opts=list.map(q=>{if(isQ(q)){n++;return `<option value="${esc(q.id)}">After ${n}: ${short(q.t)}</option>`}return q.k==='h'?`<option value="${esc(q.id)}">Top of section: ${short(q.t)}</option>`:''}).join('');n=0;
+  return `<div class="card addq"><h3>Add a question</h3><p class="small" style="margin:0">It shows up in every couple's ${name} questionnaire, in the spot you pick. To use their first names, type <b>{P1}</b> or <b>{P2}</b>, with the curly brackets.</p>
+  <label for="nq-t" style="color:var(--ink)">Question</label><input id="nq-t" placeholder="Like: Will {P1} and {P2} have a sparkler exit?">
+  <div class="two"><label style="color:var(--ink)">Answer type<select id="nq-k" style="margin-top:6px"><option value="t">Short answer</option><option value="l">Long answer</option><option value="s">Pick one</option><option value="m">Check all that apply</option></select></label><label style="color:var(--ink)">Where it goes<select id="nq-a" style="margin-top:6px">${opts}</select></label></div>
+  <label for="nq-o" style="color:var(--ink)">Choices, one per line (for Pick one and Check all)</label><textarea id="nq-o" rows="3"></textarea>
+  <div><button class="pri" data-act="addq" data-b="${b}">Add to every ${name} questionnaire</button></div><div id="nq-msg"></div></div>
+  <p class="small">Drag a row, or use the arrows, to move it. The new order shows up in every couple's ${name} questionnaire. The &times; removes a question or note: couples who already answered it keep it, with their answer. Everyone else stops seeing it.</p>
+  <ol class="bank" data-b="${b}">${list.map((q,i)=>{const num=isQ(q)?++n:'',cls=q.k==='h'?'bh':isQ(q)?'':'bi';
+    const txt=q.k==='h'?tok(q.t):isQ(q)?tok(q.t.replace(/\s*\*$/,'')):'Note: '+tok(q.t.length>140?q.t.slice(0,140)+'...':q.t);
+    return `<li class="bq ${cls} ${q.id===S.newQ?'new':''}" draggable="true" data-i="${i}"><span class="grip" aria-hidden="true">&#8942;&#8942;</span><b>${num}</b><span class="bt">${txt}</span><span class="mv"><button data-act="bup" data-b="${b}" data-i="${i}" aria-label="Move up" ${i?'':'disabled'}>&#8593;</button><button data-act="bdown" data-b="${b}" data-i="${i}" aria-label="Move down" ${i<list.length-1?'':'disabled'}>&#8595;</button>${q.k==='h'?'<span class="nox"></span>':`<button data-act="brm" data-b="${b}" data-i="${i}" aria-label="Remove">&times;</button>`}</span></li>`}).join('')}</ol>`;
+}
+async function moveBank(b,from,to){
+  const list=b==='e'?S.eq:S.q;if(to<0||to>=list.length||from===to)return;
+  const[x]=list.splice(from,1);list.splice(to,0,x);render();
+  try{const r=await M.api('moveQ',{b,ids:list.map(q=>q.id)});if(b==='e')S.eq=r.q;else S.q=r.q}
+  catch(e){alertBox("That move didn't save. Refresh the page and try again.")}
+}
+function rTpl(){
+  return `<div class="tabhead"><h2>Consult script</h2><p>This is the script copied into the Consult notes of every new lead. Changing it here never changes notes you've already started.</p></div>
+  <div class="card fields"><div class="vrow" style="justify-content:space-between;flex-wrap:wrap"><h3>Master script</h3><span class="small" id="tsaved">Saves as you type</span></div>
+  <div id="tpl" class="call" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Master consult script" data-tpl="1">${S.set.consultTpl||''}</div><div><button class="pri" data-act="savetpl">Save</button></div></div>`;
+}
+let tplT=null;
+function saveTpl(now){
+  clearTimeout(tplT);tplT=null;
+  const go=async()=>{const st=$('tsaved');try{await M.api('setSetting',{key:'consultTpl',val:S.set.consultTpl});if(st){st.textContent='Saved';st.classList.remove('err')}}catch(e){if(st){st.textContent='Not saved yet. Click Save to try again.';st.classList.add('err')}}};
+  if(now)return go();if($('tsaved'))$('tsaved').textContent='Saving...';tplT=setTimeout(()=>{tplT=null;go()},900);
+}
+function rSet(){
+  const tg=(k,t,s)=>`<div class="tog"><div><b>${t}</b><span class="small">${s}</span></div><span class="sw"><input type="checkbox" id="set-${k}" data-set="${k}" ${S.set[k]?'checked':''} aria-label="${t}"><i></i></span></div>`;
+  return `<div class="card">${tg('tomMail','Email me when a couple changes something','One email per couple after 10 quiet minutes, listing what changed.')}${tg('coupleMail','Email couples when I make changes','Built and ready. Off for now.')}
+  <div class="tog"><div><b>Portal web address</b><span class="small">Your GitHub Pages address for the couple page. Couple links are built from it.</span><input id="set-portalUrl" data-set="portalUrl" value="${esc(S.set.portalUrl||'')}" placeholder="https://yourname.github.io/portal/" style="margin-top:8px"></div></div></div>
+  <div class="card bkset"><h3>Couples' Home page</h3><label for="set-tomPhone">Your phone number</label><input id="set-tomPhone" data-set="tomPhone" type="tel" value="${esc(S.set.tomPhone||'')}" style="margin-top:8px"><p class="small">Shows in the first row of their vendor team. Leave it blank to show only your email.</p>
+  <label for="set-weatherKey">Google Weather key</label><input id="set-weatherKey" data-set="weatherKey" type="password" autocomplete="off" value="${esc(S.set.weatherKey||'')}" style="margin-top:8px"><p class="small" id="homemsg" role="status">Turns on the live 10-day forecast. Couples never see it. Without it, they see past weather only.</p></div>
+  <div class="card bkset"><h3>Backups</h3><label for="set-backupDays">Back up every lead and client card every</label>
+  <div class="bkrow"><input id="set-backupDays" data-set="backupDays" type="number" inputmode="numeric" min="1" max="365" step="1" value="${esc(S.set.backupDays||15)}"><span>days</span></div>
+  <p class="small" id="bkmsg" role="status">1 is every day. Backups run around 3 am and save to each couple's folder in your Drive.</p>
+  <ul class="small"><li><b>Leads and clients:</b> on the schedule above.</li><li><b>Retired:</b> once a month.</li><li><b>Archived:</b> no new backups. After 30 days, the old ones are deleted. Their card and one final record stay.</li></ul></div>`;
+}
+function setBackupMsg(t){const m=$('bkmsg');if(m)m.textContent=t}
+// Yes / No check before anything is deleted
+function askYesNo(title,msg,act,i){openModal(`<h2>${title}</h2><p style="margin-top:10px">${msg}</p><div class="prow yn"><button class="pri" data-act="${act}" data-i="${i}">Yes</button><button data-act="mclose">No</button></div>`)}
+async function refreshList(){const r=await M.api('list',{});S.list=r.list;S.q=r.q;S.eq=r.eq||[];S.ex=r.ex;S.set=r.s||{}}
+// ---------- read a pasted inquiry email ----------
+// Works with "LABEL" on one line and the answer below it, or "Label: answer" on one line.
+const LF=[['p1',/^(your |person 1 )?(first )?name$|^first name$/],['last',/^(your )?last name$/],
+  ['p2',/(partner|fianc|spouse|significant other|person 2|other half|future (husband|wife|spouse))\S*('s)?( first)?( name)?$/],
+  ['em',/e-?mail/],['ph',/phone|cell|mobile|number$/],['date',/date/],['venue',/^(?!.*(location|city)).*venue/],['loc',/venue|location|where|city|town/],
+  ['pl',/planner|coordinator/],['inq',/message|tell (me|us)|details|comments|anything else|questions?$|about (you|your)/]];
+function parseInquiry(txt){
+  const lines=String(txt).replace(/\r/g,'').split('\n').map(l=>l.trim());const out={},extra=[];let key=null,label='',buf=[];
+  const kind=l=>{const t=l.replace(/[:*]+$/,'').trim().toLowerCase();const k=LF.find(([,r])=>r.test(t));return k?k[0]:null};
+  const caps=l=>/^[^a-z]*[A-Z][^a-z]*$/.test(l)&&/[A-Z]{3}/.test(l);
+  // A line ending in ? or : is a heading only when it isn't the answer right under another heading, and never inside a message.
+  const isLabel=l=>l&&l.length<70&&(kind(l)&&!(key==='inq'&&buf.length&&/[a-z]/.test(l))||caps(l)||/[?:]$/.test(l)&&(!label||buf.length>0)&&key!=='inq');
+  const nice=l=>{l=l.replace(/[:]+$/,'');return /[a-z]/.test(l)?l:l.charAt(0)+l.slice(1).toLowerCase()};
+  const flush=()=>{const v=buf.join('\n').trim();if(label&&v){if(key&&!out[key])out[key]=v;else extra.push(`${nice(label)}: ${v}`)}buf=[]};
+  for(const l of lines){
+    const m=l.match(/^([A-Za-z' ’/()?-]{2,60}):\s+(.+)$/);
+    if(m&&kind(m[1])){flush();label=m[1];key=kind(m[1]);buf=[m[2]];continue}
+    if(isLabel(l)){flush();label=l;key=kind(l);continue}
+    if(label)buf.push(l)}
+  flush();
+  if(out.p1){const [one,two]=out.p1.split(/\s*(?:&|\band\b|\+)\s*/i);const [a,...b]=one.trim().split(/\s+/);out.p1=a;if(!out.last&&b.length)out.last=b.join(' ');if(two&&!out.p2)out.p2=two.trim()}
+  if(out.p2)out.p2=out.p2.split(/\s+/)[0];
+  if(out.ph){const d=out.ph.replace(/\D/g,'').replace(/^1(?=\d{10}$)/,'');if(d.length===10)out.ph=`(${d.slice(0,3)}) ${d.slice(3,6)}-${d.slice(6)}`}
+  if(out.em)out.em=(out.em.match(/[^\s<>()]+@[^\s<>()]+\.[a-z]{2,}/i)||[out.em])[0];
+  if(out.date){const d=new Date(out.date.replace(/(\d)(st|nd|rd|th)\b/,'$1'));out.date=isNaN(d)?'':`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`}
+  if(out.pl){const v=out.pl;out.pl=/^\s*no\b|not yet|none/i.test(v)?'No':/^\s*(yes|yep|yeah)\b/i.test(v)?'Yes':/not sure|maybe|unsure/i.test(v)?'Not sure yet':'Yes';if(out.pl==='Yes'&&!/^\s*(yes|yep|yeah)\s*$/i.test(v))out.pln=v.replace(/^\s*(yes|yep|yeah)[,.!:\s-]*/i,'')}
+  if(out.last)extra.unshift('Last name: '+out.last);
+  out.inq=[out.inq||'',extra.length?extra.join('\n'):''].filter(Boolean).join('\n\n');
+  return out;
+}
+function fillLead(txt){
+  const f=parseInquiry(txt),map={p1:'c-p1',p2:'c-p2',ph:'c-ph',em:'c-em',date:'c-d',loc:'c-l',venue:'c-v',pl:'c-pl',pln:'c-pln',inq:'c-inq'};
+  Object.entries(map).forEach(([k,id])=>{const el=$(id);if(el)el.value=f[k]||(k==='pl'?'Not sure yet':'')});
+  const nice={p1:'Person 1',p2:'Person 2',em:'email',ph:'phone',date:'wedding date',venue:'venue',loc:'location',inq:'message'};
+  const got=Object.keys(nice).filter(k=>f[k]),miss=Object.keys(nice).filter(k=>!f[k]);
+  $('c-found').innerHTML=txt.trim()?`<b>Found:</b> ${got.map(k=>nice[k]).join(', ')||'nothing yet'}.${miss.length?` <b>Missing:</b> ${miss.map(k=>nice[k]).join(', ')}. Add them below now or later.`:''}${!f.p2?' Person 2 saves as TBD.':''}`:'';
+}
+function newLead(){
+  openModal(`<h2>New lead</h2>
+  <div class="gbar" style="margin-top:12px">Copy the whole inquiry email and paste it here. I'll fill in what I find below. Check it, add anything missing now or later, then save.</div>
+  <label class="fl" style="display:block">Paste the inquiry email<textarea id="c-paste" rows="5" placeholder="Paste the inquiry email here"></textarea></label>
+  <p class="small" id="c-found" aria-live="polite"></p>
+  <form id="cform" class="fields" style="margin-top:16px"><div class="two"><label>Person 1 first name<input id="c-p1" required></label><label>Person 2 first name<input id="c-p2" placeholder="Leave blank if unknown (saves as TBD)"></label></div>
+  <div class="two"><label>Phone<input id="c-ph" type="tel"></label><label>Email<input id="c-em" type="email"></label></div>
+  <div class="two"><label>Wedding date (if they know it)<input id="c-d" type="date"></label><label>Location<input id="c-l" placeholder="City, State"></label></div>
+  <div class="two"><label>Venue<input id="c-v"></label><span></span></div>
+  <div class="two"><label>Working with a planner or coordinator?<select id="c-pl"><option>Not sure yet</option><option>Yes</option><option>No</option></select></label><label>Planner name and contact<input id="c-pln"></label></div>
+  <label>Their inquiry message<textarea id="c-inq" rows="4"></textarea></label><div><button class="pri" id="c-go">Save lead</button></div></form>`);
+}
+function bookModal(id){
+  const c=S.list.find(x=>x.id===id);
+  openModal(`<h2>${esc(c.p1)} &amp; ${esc(c.p2)} booked</h2><p class="small" style="margin-top:8px">This turns them into a client, turns on their portal link and makes their Drive folder.</p>
+  <form id="bform" class="fields" data-id="${esc(id)}" style="margin-top:16px"><label>Wedding date<input id="b-d" type="date" required value="${esc(c.date)}"></label><div><button class="pri" id="b-go">Make them a client</button></div></form><div id="bres"></div>`);
+}
+function retireModal(id){
+  const c=S.list.find(x=>x.id===id),r=c.stage==='lead'?["Didn't book"]:['Wedding called off','Final gallery delivered'];
+  openModal(`<h2>Retire ${esc(c.p1)} &amp; ${esc(c.p2)}</h2><p class="small" style="margin-top:8px">${c.stage==='lead'?'':'Their portal link has stayed on until now. This turns it off right away. '}Everything stays saved, and you can bring them back.</p>
+  <div class="opts" style="margin:16px 0">${r.map((x,j)=>`<label class="opt"><input type="radio" name="why" id="why-${j}" value="${esc(x)}" ${j===0?'checked':''}><span>${esc(x)}</span></label>`).join('')}</div><button class="pri" data-act="doretire" data-id="${esc(id)}">Retire</button>`);
+}
+
+// ---------- home ----------
+// The few things a couple needs right now. Weather comes in a moment later, so the page never waits for it.
+const wx={sig:'',d:null,err:false,busy:false};
+const wxSig=()=>{const c=S.c,v=c.vendors.find(x=>x.r==='Venue');return [c.id,c.date,c.loc,v?v.n:''].join('|')};
+async function loadWx(){
+  const sig=wxSig();if(wx.sig===sig&&(wx.busy||Date.now()-wx.at<36e5))return;
+  Object.assign(wx,{sig,d:null,err:false,busy:true,at:Date.now()});let d=null,err=false;
+  try{d=await M.api('home',{id:S.c.id});if(d.err)throw new Error(d.err)}catch(e){err=true}
+  if(wx.sig!==sig)return;Object.assign(wx,{d,err,busy:false});if(err)wx.at=0;
+  const el=$('hwx');if(el)el.outerHTML=rWx();
+}
+// Up to 3 things still open, most useful first.
+function nextSteps(){
+  const c=S.c,left=c.date?daysTo(c.date):null,o=[],go=(t,s,tab,qs)=>o.push({t,s,tab,qs});
+  if(left!==null&&left<0)return o;
+  const wq=qProg(S.q,c.ans)[2],eq=engOn()?qProg(S.eq,c.eans)[2]:100,back=m=>{const d=pd(c.date);const day=d.getDate();d.setDate(1);d.setMonth(d.getMonth()-m);d.setDate(Math.min(day,new Date(d.getFullYear(),d.getMonth()+1,0).getDate()));return d.toLocaleDateString('en-US',{month:'short',day:'numeric'})};
+  if(!c.photo)o.push({t:'Add a photo of you two',s:'It goes at the top of this page.',photo:1});
+  if(eq<90)go(eq?'Finish your engagement questionnaire':'Start your engagement questionnaire',eq?eq+'% done':'For your engagement session.','q','e');
+  if(wq<90)go(wq?'Keep going on your wedding questionnaire':'Start your wedding questionnaire',(wq?wq+'% done. ':'')+(left>61?`Best filled out ${back(4)} to ${back(2)}.`:'It helps to finish this soon.'),'q','w');
+  if(!c.shots.some(x=>x.t.trim()))go('List your family portraits',"Who you'd like in each photo.",'s');
+  const todo=c.vendors.filter(v=>v.r!=='Venue'&&v.r&&!vHas(v)).map(v=>nm(v.r)),got=c.vendors.filter(v=>v.r!=='Venue'&&vHas(v)).length;
+  if(todo.length)go('Add contact info for your '+(todo.length>1?'vendors':'vendor'),todo.slice(0,3).join(', ')+(todo.length>3?` and ${todo.length-3} more`:'')+'.','v');
+  else if(!got)go('Add your vendor team','So I can reach them when it helps.','v');
+  if(!c.tl.mode)go('Start your timeline','Optional, and it can be rough.','t');
+  return o.slice(0,3);
+}
+const rainSay=r=>r==null?'Rain not recorded':r>0?`Rain: ${r<.1?'a trace':r.toFixed(1)+' in'}`:'No rain';
+const titled=s=>String(s).toLowerCase().replace(/\b[a-z]/g,x=>x.toUpperCase());
+function rWx(){
+  const c=S.c,d=wx.sig===wxSig()?wx.d:null,box=h=>`<div id="hwx" class="hwx">${h}</div>`,one=(t,p)=>box(`<section class="card"><h3>${t}</h3><p class="small">${p}</p></section>`);
+  if(c.date&&daysTo(c.date)<0)return box('');
+  if(!c.date)return one('Weather and best light','These show up once your wedding date is set.');
+  if(wx.err)return one('Weather and best light',"The weather isn't loading right now. Please check back later.");
+  if(!d)return one('Weather and best light','Checking the weather...');
+  if(d.over)return box('');
+  if(d.need)return one('Weather and best light',TOM?"I can't find this place on the map. Check the venue and location in Consult notes.":'These show up once your venue is on the map.');
+  const day=pd(c.date).toLocaleDateString('en-US',{month:'long',day:'numeric'}),y=d.past&&d.past.years;let w;
+  if(d.fc&&d.fc.length){
+    const me=d.fc.find(x=>x.d===c.date);
+    w=`<section class="card"><h3>Your 10-day forecast</h3>${me?`<p class="hbig">${me.hi}&deg; on your wedding day</p><p>${esc(me.say)}. Low of ${me.lo}&deg;. Chance of rain: ${me.rain}%.</p>`:''}
+    <div class="fc">${d.fc.map(x=>`<div class="${x.d===c.date?'wd':''}"${x.d===c.date?' aria-label="Your wedding day"':''}><span>${pd(x.d).toLocaleDateString('en-US',{weekday:'short'})} ${pd(x.d).getDate()}</span><b>${x.hi}&deg;</b><span>${x.lo}&deg;</span><span class="fs">${esc(x.say)}</span><span>${x.rain}% rain</span></div>`).join('')}</div>
+    <p class="small">Forecasts can change, so check back each day. ${M.preview?'Sample forecast for this testing site. ':''}Source: Includes weather data from Google.</p></section>`;
+  }else if(y&&y.length){
+    const avg=Math.round(y.reduce((a,x)=>a+x.hi,0)/y.length),start=pd(c.date);start.setDate(start.getDate()-9);
+    w=`<section class="card"><h3>${day} in the last ${y.length} years</h3><p class="hbig">${avg}&deg; average high</p><div class="yrs">${y.map(x=>`<div><span>${x.y}</span><b>${x.hi}&deg;</b><span>${x.lo==null?'Low not recorded':`Low ${x.lo}&deg;`}</span><span>${rainSay(x.rain)}</span></div>`).join('')}</div>
+    <p class="small">${d.live?'The live forecast will show here when it is ready.':`Your live 10-day forecast starts ${start.toLocaleDateString('en-US',{month:'long',day:'numeric'})}.`} Past weather from NOAA's ${esc(titled(d.past.station))} station${d.past.mi>1?`, about ${d.past.mi} miles from your venue`:''}.</p></section>`;
+  }else w=`<section class="card"><h3>Weather</h3><p class="small">No past weather is on record near your venue.</p></section>`;
+  const l=d.light?`<section class="card"><h3>Sunset and best light</h3><p class="hbig">Sunset ${esc(d.light.set)}</p><div class="sunbar" aria-hidden="true"></div><p>${d.light.soft?`The softest light starts around ${esc(d.light.soft)}. It's a great time for photos of just you two.`:''}</p><p class="small">For ${day}. Hills and trees can hide the sun a little sooner.</p></section>`:'';
+  return box(w+l+(TOM?`<div class="tomonly">Only you see this. Map pin: ${esc(d.place)}. If it's wrong, fix the venue or location in Consult notes.${d.nokey?' Add your Google Weather key in Settings to turn on the live forecast.':''}</div>`:''));
+}
+function rH(){
+  const c=S.c,st=nextSteps(),past=c.date&&daysTo(c.date)<0,n=c.notes[0],tom=c.tom||{},team=c.vendors.filter(vHas),open=c.vendors.filter(v=>v.r&&!vHas(v)).map(v=>nm(v.r));
+  setTimeout(loadWx,0);
+  const tel=p=>p?`<a href="tel:${esc(String(p).replace(/[^\d+]/g,''))}">${esc(p)}</a>`:'',mail=e=>e?`<a href="mailto:${esc(e)}">${esc(e)}</a>`:'';
+  const row=(r,nme,p,e)=>`<tr><td data-l="Vendor">${esc(r)}</td><td data-l="Name">${nme}</td><td data-l="Phone">${tel(p)}</td><td data-l="Email">${mail(e)}</td></tr>`;
+  return `<div class="tabhead"><h2>Home</h2></div><div class="home1">
+  <section class="card"><h3>Your next steps</h3>${st.length?`<ol class="steps">${st.map(x=>`<li><button ${x.photo?'data-act="photo"':`data-act="gotab" data-go="${x.tab}" data-qs="${x.qs||''}"`}><span><b>${esc(x.t)}</b><span class="small">${esc(x.s)}</span></span><i aria-hidden="true">&rsaquo;</i></button></li>`).join('')}</ol>`:`<p>${past?"Nothing left for you to do here. Your portal stays open, so come back anytime.":"You're all caught up. Nothing needed from you right now."}</p>`}</section>
+  <section class="card"><h3>Latest from Tom</h3>${n?`<p class="hnote">${esc(n.t)}</p><p class="small">${esc(n.d)}</p><button data-act="gotab" data-go="n">${c.notes.length>1?`See all ${c.notes.length} notes`:'Reply to this note'}</button>`:'<p class="small">No notes yet.</p>'}</section></div>
+  ${rWx()}
+  <section class="card"><h3>Your vendor team</h3><table class="vt"><thead><tr><th>Vendor</th><th>Name</th><th>Phone</th><th>Email</th></tr></thead><tbody>${row('Photographer','Tom, MOT Photography',tom.p,tom.e)}${team.map(v=>row(nm(v.r||'Vendor'),v.r==='Venue'&&hasVenue(v.n)?mapLink(v.n,c.loc):esc(v.n),v.p,v.e)).join('')}</tbody></table>
+  ${open.length?`<p class="small">Still to add: ${esc(open.join(', '))}.</p>`:''}<button data-act="gotab" data-go="v">Edit vendor team</button></section>`;
+}
+
+// ---------- shared ----------
+function ensureModal(){if($('modal'))return;const d=document.createElement('div');d.className='modal';d.id='modal';d.hidden=true;d.innerHTML='<div class="sheet" role="dialog" aria-modal="true"><button class="x" data-act="mclose" aria-label="Close">&times;</button><div id="mbody"></div></div>';document.body.appendChild(d)}
+function openModal(h){$('mbody').innerHTML=h;$('modal').hidden=false;$('modal').querySelector('.x').focus()}
+function closeModal(){$('modal').hidden=true;$('mbody').innerHTML=''}
+function render(){
+  const app=$('app');
+  if(S.view==='portal'){if(S.tab==='c'&&!TOM)S.tab='h';app.innerHTML=rPortal();grow()}else{app.innerHTML=rOverview();grow()}
+  rail();navSync();
+}
+// The side panel's menu starts right under the names, however long they are.
+function rail(){const w=document.querySelector('.hd .who');if(TOM&&w&&innerWidth>760)document.documentElement.style.setProperty('--menu',Math.round(w.getBoundingClientRect().bottom+24)+'px')}
+addEventListener('resize',rail);document.fonts?.ready.then(rail);
+// Retired: their access ends, even on a page that was already open.
+function closed(){pend.forEach(j=>clearTimeout(j.t));pend.clear();S.c=null;closeModal();gone('This portal is closed','Thank you for letting me be part of your day. Reach out to Tom anytime.')}
+function gone(title,msg){$('app').innerHTML=`<div class="gone"><img src="${MONO}" alt="MOT Photography" style="width:64px;height:64px;margin-bottom:20px"><h1>${esc(title)}</h1><p>${esc(msg)}</p></div>`}
+// Copies right away, before the phone switches apps.
+function copyNow(text){const t=document.createElement('textarea');t.value=text;t.setAttribute('readonly','');t.style.cssText='position:fixed;top:0;left:0;opacity:0;font-size:16px';document.body.appendChild(t);t.select();t.setSelectionRange(0,text.length);let ok=false;try{ok=document.execCommand('copy')}catch(e){}t.remove();return ok}
+async function copy(text,btn){const t=btn.textContent;try{await navigator.clipboard.writeText(text);btn.textContent='Copied'}catch(e){btn.textContent=copyNow(text)?'Copied':'Copy blocked'}setTimeout(()=>btn.textContent=t,1600)}
+async function busy(btn,fn){btn?.classList.add('fbusy');try{return await fn()}catch(e){alertBox("That didn't go through. Check your connection and try again.");throw e}finally{btn?.classList.remove('fbusy')}}
+function alertBox(t){openModal(`<p style="margin:10px 0 0">${esc(t)}</p>`)}
+async function openCouple(id,view,tab='h',qs='w'){const r=await M.api('load',{id});S.c=norm(r.c);S.q=r.q;S.eq=r.eq||[];S.ex=r.ex;S.tab=tab;S.qs=qs;if(view==='portal'){S.view='portal'}else{S.mn=id}render();scrollTo(0,0)}
+
+document.addEventListener('click',async e=>{
+  if(e.target.closest('a.map'))return;
+  if(e.target.closest('#ivgo')){const ok=copyNow($('ivtext').value);$('ivmsg').textContent=ok?'Copied. Paste it into Claude.':"Your browser blocked the copy. Open 'See what Claude is told' and copy it from there.";return} // the link itself opens Claude
+  // a venue link on a lead card opens Maps, not the card
+  const b=e.target.closest('button,[data-act]');if(!b)return;
+  if(b.dataset.tab){S.tab=b.dataset.tab;render();const s=document.querySelector('.shell');if(s&&scrollY>s.offsetTop)s.scrollIntoView();return}
+  const a=b.dataset.act,i=+b.dataset.i,id=b.dataset.id;if(!a)return;
+  const c=S.c;
+  if(a==='mclose'){closeModal();return}
+  if(a==='qs'){S.qs=b.dataset.m;redraw();return}
+  if(a==='shotex'){shotEx(i);return}
+  if(a==='photo'){photoModal(false);return}
+  if(a==='gotab'){S.tab=b.dataset.go;if(b.dataset.qs)S.qs=b.dataset.qs;render();const s=document.querySelector('.shell');if(s)s.scrollIntoView();return}
+  if(a==='bup'||a==='bdown'){const to=a==='bup'?i-1:i+1;await moveBank(b.dataset.b,i,to);document.querySelector(`[data-act="${a}"][data-i="${to}"]`)?.focus();return}
+  if(a==='brm'){const bk=b.dataset.b,q=(bk==='e'?S.eq:S.q)[i];openModal(`<h2>Remove this ${isQ(q)?'question':'note'}?</h2><p style="margin-top:10px;color:var(--ink)">${esc(nm(q.t,'Person 1','Person 2'))}</p><p>Couples who already answered it keep it, with their answer. Everyone else stops seeing it.</p><div class="prow"><button class="pri" data-act="dobrm" data-b="${bk}" data-qid="${esc(q.id)}">Remove</button><button data-act="mclose">Keep it</button></div>`);return}
+  if(a==='dobrm'){const bk=b.dataset.b,r=await busy(b,()=>M.api('removeQ',{b:bk,qid:b.dataset.qid}));if(bk==='e')S.eq=r.q;else S.q=r.q;closeModal();render();return}
+  if(a==='savetpl'){const t=b.textContent;await saveTpl(true);b.textContent='Saved';setTimeout(()=>b.textContent=t,1400);return}
+  if(a==='up'||a==='down'){const to=a==='up'?i-1:i+1;moveShot(i,to);document.querySelector(`[data-act="${a}"][data-i="${to}"]`)?.focus();return}
+  if(a==='delshot'){c.shots.splice(i,1);saveWhole('shots');redraw();return}
+  if(a==='addshot'){const t=$('newshot').value.trim();if(!t){$('newshot').focus();return}c.shots.push({id:uid(),f:+$('newfam').value,t});saveWhole('shots');redraw();$('newshot').focus();return}
+  if(a==='addv'){c.vendors.push({id:uid(),r:'',n:'',e:'',p:'',i:'',o:true});saveWhole('vendors');redraw();$('v'+(c.vendors.length-1)+'r')?.focus();return}
+  if(a==='delv'){c.vendors.splice(i,1);saveWhole('vendors');redraw();return}
+  if(a==='tlmode'){c.tl.mode=b.dataset.m;if(c.tl.mode==='planner'&&!c.vendors.some(v=>v.r==='Planner / Coordinator')){c.vendors.push({id:'v-Planner / Coordinator',r:'Planner / Coordinator',n:'',e:'',p:'',i:'',fixed:true});vSort();saveWhole('vendors')}saveWhole('tl');redraw();return}
+  if(a==='addrow'){const r=c.tl.rows,last=r.length?r[r.length-1].t:'';const t=last?TIMES[Math.min(287,TIMES.indexOf(last)+1)]:'08:00';r.push({id:uid(),t,s:'',e:'',p:'',w:'',n:''});saveWhole('tl');redraw();$('tl'+(r.length-1)+'e')?.focus();return}
+  if(a==='tlmore'){c.tl.more=!c.tl.more;saveWhole('tl');redraw();return}
+  if(a==='delrow'){const r=c.tl.rows[i];askYesNo('Delete this row?',`${r.e?`"${esc(r.e)}"`:'This row'}${r.t?' at '+to12(r.t):''} will be removed from the timeline.`,'dodelrow',i);return}
+  if(a==='dodelrow'){closeModal();c.tl.rows.splice(i,1);saveWhole('tl');redraw();return}
+  if(a==='examples'){examples();return}
+  if(a==='useex'){if(c.tl.rows.length&&!b.dataset.sure){b.dataset.sure=1;b.textContent=`This replaces your ${c.tl.rows.length} rows. Tap again to use it.`;return}
+    c.tl.rows=S.ex[i].r.map(r=>({id:uid(),t:to24(r[0])||'08:00',s:'',e:nm(r[1]),p:nm(r[2]||''),w:nm(r[3]||''),n:''}));sortRows();saveWhole('tl');closeModal();redraw();return}
+  if(a==='qpdf'){dl(b,qPdf);return}
+  if(a==='vexport'){vExport();return}
+  if(a==='sxls'){dl(b,sXls);return}
+  if(a==='tlpdf'){dl(b,tlPdf);return}
+  if(a==='tlxls'){dl(b,tlXls);return}
+  if(a==='delfile'){c.files.splice(i,1);saveWhole('files');redraw();return}
+  if(a==='reply'){const inp=$('rp-'+i),t=inp.value.trim();if(!t)return;(c.notes[i].r=c.notes[i].r||[]).push({id:uid(),by:TOM?'Tom':couple(),t,d:todayShort()});saveWhole('notes');redraw();return}
+  if(a==='addnote'){const t=$('newnote').value.trim();if(!t)return;c.notes.unshift({id:uid(),t,d:todayShort(),r:[]});saveWhole('notes');redraw();return}
+  if(a==='delnote'){const t=(c.notes[i]?.t||'').replace(/<[^>]+>/g,'');askYesNo('Delete this note?',`"${esc(t.slice(0,90))}${t.length>90?'...':''}" and its replies will be removed for you and the couple.`,'dodelnote',i);return}
+  if(a==='dodelnote'){closeModal();c.notes.splice(i,1);saveWhole('notes');redraw();return}
+  if(a==='savenotes'){flushAll();b.textContent='Saved';setTimeout(()=>b.textContent='Save',1400);return}
+  // Tom's Overview
+  if(a==='toover'){const f=flushAll();S.view='overview';S.c=null;S.mn=null;await busy(null,async()=>{await f;await refreshList()});render();scrollTo(0,0);return}
+  if(a==='mtab'){if(tplT)saveTpl(true);S.mtab=b.dataset.m;S.mn=null;render();return}
+  if(a==='cf'){S.cf=b.dataset.m;S.mn=null;render();return}
+  if(a==='open'){await busy(b,()=>openCouple(id,'portal',b.dataset.go||'h',b.dataset.qs||'w'));if(b.dataset.to)$(b.dataset.to)?.scrollIntoView();return}
+  if(a==='notes'){await busy(b,()=>openCouple(id,'notes'));return}
+  if(a==='back'){const f=flushAll();S.mn=null;S.c=null;await busy(null,async()=>{await f;await refreshList()});render();return}
+  if(a==='copy'){const x=S.list.find(x=>x.id===id),l=linkFor(x.key);if(!l){alertBox('Add your portal web address in Settings first.');return}copy(l,b);return}
+  if(a==='copynew'){copy($('newlink').value,b);return}
+  if(a==='newlead'){newLead();return}
+  if(a==='book'){bookModal(id);return}
+  if(a==='retire'){retireModal(id);return}
+  if(a==='doretire'){const why=document.querySelector('input[name=why]:checked').value;await busy(b,()=>M.api('retire',{id,why}));closeModal();if(S.mn===id){S.mn=null;S.c=null}await refreshList();render();return}
+  if(a==='ao'){S.ao=b.dataset.m;render();return}
+  if(a==='archive'){const x=S.list.find(x=>x.id===id);openModal(`<h2>Archive ${esc(x.p1)} &amp; ${esc(x.p2)}?</h2><p style="margin-top:10px">I'll save one final record in their Drive folder. Backups stop, and their old backups are deleted after 30 days. Their card stays in Archived, and you can reinstate them anytime.</p><div class="prow"><button class="pri" data-act="doarchive" data-id="${esc(id)}">Archive</button><button data-act="mclose">Not now</button></div>`);return}
+  if(a==='doarchive'){await busy(b,()=>M.api('archive',{id}));closeModal();await refreshList();render();return}
+  if(a==='reinstate'){const x=S.list.find(x=>x.id===id),was=isLost(x)?'Leads':'Clients';openModal(`<h2>Reinstate ${esc(x.p1)} &amp; ${esc(x.p2)}</h2><p style="margin-top:10px">Where should they go? Backups start again either way.${isLost(x)?'':' Moving them to Clients turns their portal link back on.'}</p><div class="prow"><button class="pri" data-act="doreinstate" data-m="active" data-id="${esc(id)}">Back to ${was}</button><button data-act="doreinstate" data-m="retired" data-id="${esc(id)}">Back to Retired</button></div>`);return}
+  if(a==='doreinstate'){const r=await busy(b,()=>M.api('reinstate',{id,to:b.dataset.m}));closeModal();await refreshList();S.cf=r.stage;render();return}
+  if(a==='unretire'){await busy(b,()=>M.api('unretire',{id}));await refreshList();render();return}
+  if(a==='addq'){
+    const t=$('nq-t').value.trim();if(!t){$('nq-t').focus();return}
+    const k=$('nq-k').value,after=$('nq-a').value,o=$('nq-o').value.split('\n').map(x=>x.trim()).filter(Boolean);
+    if((k==='s'||k==='m')&&o.length<2){$('nq-msg').innerHTML='<p class="small">Add at least two choices, one per line.</p>';$('nq-o').focus();return}
+    const bk=b.dataset.b||'w',r=await busy(b,()=>M.api('addQ',{b:bk,t,k,o,after}));if(bk==='e')S.eq=r.q;else S.q=r.q;S.newQ=r.id;
+    const spot=r.q.filter(isQ).findIndex(q=>q.id===r.id)+1;
+    render();$('nq-msg').innerHTML=`<p class="okmsg">Added at spot ${spot}. It now shows in every client's questionnaire.</p>`;return}
+});
+document.addEventListener('input',e=>{
+  const el=e.target;
+  if(el.id==='c-paste'){fillLead(el.value);return}
+  if(el.dataset.tpl){S.set.consultTpl=el.innerHTML;saveTpl();return}
+  if(!S.c&&!el.dataset.set)return;
+  if(el.dataset.vr!=null){const r=el.dataset.vr,k=S.c.vendors.findIndex(v=>v.fixed&&v.r===r);
+    if(el.checked){if(k<0){S.c.vendors.push({id:'v-'+r,r,n:'',e:'',p:'',i:'',fixed:true,o:false});vSort()}}
+    else if(k>=0){if(vHas(S.c.vendors[k])){el.checked=true;$('vcmsg').textContent=`${nm(r)} has details filled in. To take it off, open it below and choose Remove this vendor.`;return}S.c.vendors.splice(k,1)}
+    saveWhole('vendors');const y=scrollY;redraw();scrollTo(0,y);return}
+  if(el.dataset.q){const q=curList().find(x=>x.id===el.dataset.q);let v;
+    if(q.k==='t'||q.k==='l')v=el.value;
+    else{const o=S.c[curPart()][q.id];v=o&&typeof o==='object'?{...o}:{c:q.k==='m'?[]:null,x:''};
+      if(el.dataset.x)v.x=el.value;else if(q.k==='m')v.c=[...document.querySelectorAll(`input[name="${q.id}"]:checked`)].map(x=>+x.value);else v.c=+el.value}
+    commit(curPart()+'.'+q.id,v);updProg();return}
+  if(el.dataset.set){if(el.type!=='checkbox')return;const v=el.checked;S.set[el.dataset.set]=v;M.api('setSetting',{key:el.dataset.set,val:v}).catch(()=>alertBox("That setting didn't save. Try again."));return}
+  if(el.dataset.path){const p=el.dataset.path;let val=el.isContentEditable?el.innerHTML:el.value;
+    if(/^vendors\.\d+\.i$/.test(p)){val=val.replace(/^@+/,'').trim();const l=el.closest('.vend')?.querySelector('.iglink');if(l){l.hidden=!val;l.href='https://instagram.com/'+encodeURIComponent(val);l.textContent=`Open @${val} on Instagram`}}
+    if(/^tl\.rows\.\d+\.[ts]$/.test(p))return;
+    if(el.matches('li.shot textarea')){el.style.height='auto';el.style.height=el.scrollHeight+2+'px'}
+    commit(p,val);
+    if(el.id==='cn-v'||el.id==='cn-l'){const m=$('cn-map'),v=$('cn-v').value;m.hidden=!hasVenue(v);m.href=mapUrl(v,$('cn-l').value)}
+    if(/^vendors\.\d+\.[nr]$/.test(p)){const d=el.closest('details.vend');if(d){const v=S.c.vendors[+d.dataset.i];d.querySelector('.vn').textContent=v.n;d.querySelector('.vr').textContent=v.r?nm(v.r):'New vendor'}}
+    updProg()}
+});
+document.addEventListener('change',e=>{
+  const el=e.target;
+  if(/^tl\.rows\.\d+\.[ts]$/.test(el.dataset.path||'')){setPath(S.c,el.dataset.path,el.value);sortRows();saveWhole('tl');redraw();return}
+  if(el.dataset.set==='backupDays'){const v=+el.value;
+    if(!Number.isInteger(v)||v<1||v>365){setBackupMsg('Pick a whole number from 1 to 365.');el.value=S.set.backupDays;return}
+    M.api('setSetting',{key:'backupDays',val:v}).then(()=>{S.set.backupDays=v;setBackupMsg(`Saved. Leads and clients now back up ${v===1?'every day':'every '+v+' days'}.`)}).catch(()=>{el.value=S.set.backupDays;setBackupMsg("That didn't save. Try again.")});return}
+  if(el.dataset.set==='tomPhone'||el.dataset.set==='weatherKey'){const k=el.dataset.set,v=el.value.trim();M.api('setSetting',{key:k,val:v}).then(()=>{S.set[k]=v;const m=$('homemsg');if(m)m.textContent='Saved.'}).catch(()=>alertBox("That setting didn't save. Check it and try again."));return}
+  if(el.dataset.set==='portalUrl'){const v=el.value.trim();S.set.portalUrl=v;M.api('setSetting',{key:'portalUrl',val:v}).catch(()=>alertBox("That setting didn't save. Try again."));return}
+  if(el.id==='fileup'||el.id==='tlup'){addFiles(el.files,el.id==='tlup');return}
+  if(el.id==='photoin'){setPhoto(el.files[0]);return}
+  if(el.id==='engsw'){S.c.misc.eng=el.checked;saveWhole('misc');if(!el.checked)S.qs='w';redraw();return}
+});
+document.addEventListener('submit',async e=>{
+  e.preventDefault();
+  if(e.target.id==='cform'){
+    const f={p1:$('c-p1').value.trim(),p2:$('c-p2').value.trim()||'TBD',ph:$('c-ph').value.trim(),em:$('c-em').value.trim(),date:$('c-d').value,loc:$('c-l').value.trim(),venue:$('c-v').value.trim(),pl:$('c-pl').value,pln:$('c-pln').value.trim(),inq:$('c-inq').value.trim()};
+    if(!f.p1){$('c-p1').focus();return}
+    const r=await busy($('c-go'),()=>M.api('newLead',{f}));closeModal();S.cf='lead';await refreshList();await openCouple(r.id,'notes');return}
+  if(e.target.id==='bform'){
+    const id=e.target.dataset.id,d=$('b-d').value;if(!d)return;
+    const r=await busy($('b-go'),()=>M.api('book',{id,date:d}));e.target.hidden=true;
+    $('bres').innerHTML=`<p class="okmsg" style="margin-top:16px">They're now a client.</p><p style="margin-top:14px;color:var(--ink)">Their private link</p>${r.link?`<div class="linkbox"><input id="newlink" readonly value="${esc(r.link)}"><button class="pri" data-act="copynew">Copy link</button></div><p class="small">Text it to them yourself.</p>`:'<p class="small">Add your portal web address in Settings, then use Copy link on their card.</p>'}<p style="margin-top:14px;color:var(--ink)">Their Drive folder</p><p class="small">${esc(r.folder)}</p>`;
+    await refreshList();S.cf='client';$('app').innerHTML=rOverview();return}
+});
+let dragI=null,dragB=null;
+const dragSel=()=>dragB?'li.bq':'li.shot[draggable]';
+document.addEventListener('dragstart',e=>{const li=e.target.closest?.('li.shot[draggable],li.bq');if(!li)return;dragI=+li.dataset.i;dragB=li.classList.contains('bq')?li.closest('.bank').dataset.b:null;li.classList.add('drag');e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',String(dragI))});
+document.addEventListener('dragover',e=>{const li=dragI!=null&&e.target.closest?.(dragSel());const dz=e.target.closest?.('.drop');if(li){e.preventDefault();document.querySelectorAll('li.over').forEach(x=>x!==li&&x.classList.remove('over'));li.classList.add('over')}else if(dz){e.preventDefault();dz.classList.add('over')}});
+document.addEventListener('dragleave',e=>{const dz=e.target.closest?.('.drop');if(dz)dz.classList.remove('over')});
+document.addEventListener('drop',e=>{const li=dragI!=null&&e.target.closest?.(dragSel());const dz=e.target.closest?.('.drop');if(li){e.preventDefault();const to=+li.dataset.i,from=dragI,b=dragB;dragI=null;dragB=null;b?moveBank(b,from,to):moveShot(from,to)}else if(dz&&e.dataTransfer.files.length){e.preventDefault();dz.classList.remove('over');addFiles(e.dataTransfer.files,dz.id==='tldrop')}});
+document.addEventListener('dragend',()=>{dragI=null;dragB=null;document.querySelectorAll('li.drag,li.over').forEach(x=>x.classList.remove('drag','over'))});
+document.addEventListener('toggle',e=>{const d=e.target;if(d.matches?.('details.vend')&&S.c){const v=S.c.vendors[+d.dataset.i];if(v)v.o=d.open}},true);
+document.addEventListener('click',e=>{if(e.target.id==='modal')closeModal()});
+addEventListener('keydown',e=>{if(e.key==='Escape'&&$('modal')&&!$('modal').hidden)closeModal()});
+addEventListener('resize',grow);
+
+// ---------- back button: each screen is one step in the browser's history ----------
+// The host page may give MOT.hist (Tom's Overview uses google.script.history); otherwise the normal browser history.
+const H=M.hist||{push:(s,h)=>{try{history.pushState(s,'','#'+h)}catch(e){}},replace:(s,h)=>{try{history.replaceState(s,'','#'+h)}catch(e){}},onPop:f=>addEventListener('popstate',e=>f(e.state,location.hash.slice(1)))};
+const navNow=()=>TOM?{view:S.view,id:S.view==='portal'?S.c?.id||null:S.mn,mtab:S.mtab,cf:S.cf,tab:S.tab,qs:S.qs}:{tab:S.tab,qs:S.qs};
+const navHash=n=>TOM?(n.id?`${n.view==='portal'?'portal':'notes'}/${n.id}/${n.tab}/${n.qs}`:`${n.mtab}/${n.cf}`):`${n.tab}/${n.qs}`;
+function navParse(h){const p=decodeURIComponent(h||'').split('/').filter(Boolean);if(!p.length)return null;
+  if(!TOM)return TABS.some(t=>t[0]===p[0])?{tab:p[0],qs:p[1]==='e'?'e':'w'}:null;
+  if((p[0]==='portal'||p[0]==='notes')&&p[1])return{view:p[0]==='portal'?'portal':'overview',id:p[1],mtab:'couples',cf:S.cf,tab:p[2]||'h',qs:p[3]==='e'?'e':'w'};
+  return{view:'overview',id:null,mtab:p[0],cf:['lead','client','retired','archived'].includes(p[1])?p[1]:'lead',tab:'h',qs:'w'}}
+let navCur=null,navBusy=false,navReady=false;
+function navSync(){if(!navReady)return;const n=navNow(),k=JSON.stringify(n);if(navBusy){navCur=k;return}if(k===navCur)return;if(navCur===null)H.replace(n,navHash(n));else H.push(n,navHash(n));navCur=k}
+async function navApply(n){
+  if(!n)return;navBusy=true;
+  try{
+    if(TOM){
+      if(tplT)saveTpl(true);
+      S.mtab=n.mtab||'couples';S.cf=n.cf||S.cf;
+      if(n.id){S.view='overview';S.mn=null;if(S.c?.id!==n.id){if(S.c)flushAll();await openCouple(n.id,n.view==='portal'?'portal':'notes',n.tab,n.qs)}
+        if(n.view==='portal'){S.view='portal';S.mn=null}else{S.view='overview';S.mn=n.id}}
+      else if(S.c||S.mn){const f=flushAll();S.view='overview';S.c=null;S.mn=null;await f;await refreshList()}
+      else S.view='overview';
+    }
+    S.tab=n.tab||'h';S.qs=n.qs||'w';render();scrollTo(0,0);
+  }catch(e){S.view=TOM?'overview':'portal';S.c=TOM?null:S.c;S.mn=null;render()}
+  finally{navBusy=false}
+}
+// Back with a pop-up open just closes the pop-up and stays on this screen.
+H.onPop(async(st,h)=>{if(navBusy)return;if($('modal')&&!$('modal').hidden){closeModal();navCur=JSON.stringify(navNow());const n=navNow();H.push(n,navHash(n));return}
+  const n=st||navParse(h);if(!n||JSON.stringify(n)===navCur)return;await navApply(n)});
+const navStart=async()=>{const h=M.hash?await M.hash():location.hash.slice(1);const n=navParse(h);if(n)await navApply(n);navReady=true;navCur=null;navSync()};
+
+// ---------- start ----------
+(async()=>{
+  ensureModal();
+  try{
+    if(TOM){await refreshList();render();await navStart();return}
+    if(!M.key){gone('This link is missing a piece','Please open the full link Tom sent you.');return}
+    const r=await M.api('load',{});
+    if(r.err==='closed'){closed();return}
+    if(r.err){gone("This link isn't working",'Please check the link Tom sent you, or reach out to him.');return}
+    S.c=norm(r.c);S.q=r.q;S.eq=r.eq||[];S.ex=r.ex;document.title=`${S.c.p1} & ${S.c.p2} · MOT Photography`;render();await navStart();if(!S.c.photo)photoModal(true);
+  }catch(e){gone("We couldn't load your portal",'Check your internet connection and refresh the page.')}
+})();
+}

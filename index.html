@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Your wedding portal · MOT Photography</title>
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#242320">
+<meta name="apple-mobile-web-app-title" content="MOT Portal">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400;0,500;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="app"><p class="loading">Loading your portal...</p></div>
+<script src="config.js"></script>
+<script>
+{
+  // The couple's secret key comes from their link (?k=...). It is remembered on this device,
+  // so the home-screen icon still opens their portal.
+  const q=new URLSearchParams(location.search);let k=q.get('k')||'';
+  try{if(k)localStorage.setItem('motk',k);else k=localStorage.getItem('motk')||''}catch(e){}
+  window.MOT={mode:'couple',key:k,api:async(a,args)=>{
+    const r=await fetch(window.MOT_API,{method:'POST',body:JSON.stringify(Object.assign({},args,{a,k}))});
+    if(!r.ok)throw new Error('network');
+    const j=await r.json();if(j.err&&a!=='load')throw new Error(j.err);return j;
+  }};
+}
+</script>
+<script src="app.js"></script>
+</body>
+</html>
