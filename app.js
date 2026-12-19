@@ -200,7 +200,7 @@ function rV(){
 // ---------- timeline ----------
 function rT(){
   const tl=S.c.tl;
-  if(!tl.mode)return `<div class="tabhead"><h2>Timeline</h2><div class="gbar">This part is optional. Many planners build the day's timeline for you. Which fits?</div></div>
+  if(!tl.mode)return `<div class="tabhead"><h2>Timeline</h2><div class="gbar">Let's plan your day. If your planner is building the timeline, just tell me here. Which fits?</div></div>
   <div class="choice"><button data-act="tlmode" data-m="planner"><b>Our planner or coordinator is building our timeline</b><span>Add their contact and upload their timeline here when it's ready.</span></button><button data-act="tlmode" data-m="build"><b>We'll build it here</b><span>Start from scratch, or start from an example day and make it yours.</span></button></div>`;
   if(tl.mode==='planner'){
     const i=S.c.vendors.findIndex(v=>v.r==='Planner / Coordinator'),v=S.c.vendors[i]||{};
@@ -411,7 +411,7 @@ function vExport(){
 
 // ---------- portal shell ----------
 const tabsFor=()=>TABS.filter(t=>t[0]!=='c'||TOM);
-function badge(k){return {h:'',q:qProg(S.q,S.c.ans)[2]+'%',s:S.c.shots.filter(x=>x.t.trim()).length,v:vFilled(),t:S.c.tl.mode==='planner'?'Planner':S.c.tl.mode?S.c.tl.rows.length:'Optional',f:S.c.files.length,n:S.c.notes.length,c:'Only you'}[k]}
+function badge(k){return {h:'',q:qProg(S.q,S.c.ans)[2]+'%',s:S.c.shots.filter(x=>x.t.trim()).length,v:vFilled(),t:S.c.tl.mode==='planner'?'Planner':S.c.tl.mode?S.c.tl.rows.length:'Not started',f:S.c.files.length,n:S.c.notes.length,c:'Only you'}[k]}
 function rTab(){return ({h:rH,q:rQ,s:rS,v:rV,t:rT,f:rF,n:rN,c:rConsult})[S.tab]()}
 // A plain stand-in until the couple adds their photo.
 const SIL=['data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 400 500%22 preserveAspectRatio=%22xMidYMax slice%22%3E%3Cdefs%3E%3ClinearGradient id=%22s%22 x1=%220%22 y1=%220%22 x2=%220%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%23b9b3a8%22/%3E%3Cstop offset=%221%22 stop-color=%22%23f0dcc4%22/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width=%22400%22 height=%22500%22 fill=%22url%28%23s%29%22/%3E%3Cg%3E%3Ccircle cx=%22292%22 cy=%22196%22 r=%2226%22 fill=%22%23fff%22 opacity=%22.55%22/%3E%3Cpath d=%22M0 310L62 250 96 272 168 168 196 204 214 192 282 282 330 252 400 304V500H0z%22 fill=%22%23a39e98%22/%3E%3Cpath d=%22M168 168l-30 44 18-8 10 14 14-12 12 10 4-12z%22 fill=%22%23fff%22 opacity=%22.6%22/%3E%3Cpath d=%22M0 352C60 322 110 342 160 326S290 304 400 346V500H0z%22 fill=%22%237d786f%22/%3E%3Cpath d=%22M0 402C90 366 190 372 400 408V500H0z%22 fill=%22%2356524a%22/%3E%3Cpath d=%22M0 462C120 428 260 432 400 466V500H0z%22 fill=%22%232b2925%22/%3E%3Cg fill=%22%232b2925%22%3E%3Ccircle cx=%22186%22 cy=%22345%22 r=%2210%22/%3E%3Cpath d=%22M174 360q12-7 24 0l3 40-4 48h-9l-2-40-3 40h-9l-3-48z%22/%3E%3Ccircle cx=%22217%22 cy=%22352%22 r=%229.500%22/%3E%3Cpath d=%22M206 367q11-7 22 0l3 37-4 44h-8l-2-36-3 36h-8l-3-44z%22/%3E%3Cpath d=%22M196 366l16 22-4 5-15-16z%22/%3E%3C/g%3E%3C/g%3E%3C/svg%3E',
