@@ -7,7 +7,7 @@ const M=window.MOT,TOM=M.mode==='tom';
 // Two looks, one set of colors: the couple's page leads with their photo, Tom's Overview is a studio with a side panel.
 document.documentElement.dataset.look=TOM?'studio':'photo';
 const P1='{P1}',P2='{P2}';
-const TABS=[['h','Home','Home'],['q','Questions','Questions'],['s','Portraits','Portraits'],['v','Vendor team','Vendors'],['t','Timeline','Timeline'],['f','Files','Files'],['n','Notes from Tom','Notes'],['c','Consult notes','Consult']];
+const TABS=[['h','Home','Home'],['q','Questions','Questions'],['s','Portraits','Portraits'],['v','Vendor team','Vendors'],['t','Timeline','Timeline'],['f','Files','Files'],['n','Messages','Messages'],['c','Consult notes','Consult']];
 const ICON={h:'<path d="M4 11l8-7 8 7M6 9.5V20h12V9.5M10 20v-6h4v6"/>',pin:'<path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>',q:'<path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/>',s:'<circle cx="9" cy="8" r="3"/><circle cx="17" cy="9" r="2.5"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M15.5 14.5c3 0 5.5 1.8 5.5 5.5"/>',v:'<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="11" r="2"/><path d="M6 16c.5-1.4 1.6-2 3-2s2.5.6 3 2M14 10h4M14 13h4"/>',t:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',f:'<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/>',n:'<path d="M4 5h16v11H9l-5 4z"/>',c:'<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>'};
 const ROLES=['Venue','Planner / Coordinator','Florist','Caterer','Dessert','DJ/Musician','Hair','Makeup','Rentals','Videographer','Officiant',`${P1}'s Dress / Suit Shop`,`${P1}'s Dress / Suit Brand`,`${P2}'s Dress / Suit Shop`,`${P2}'s Dress / Suit Brand`,`${P1}'s Ring`,`${P2}'s Ring`];
 const TIMES=Array.from({length:288},(_,k)=>String(Math.floor(k/12)).padStart(2,'0')+':'+String(k%12*5).padStart(2,'0'));
@@ -30,6 +30,8 @@ const to24=t=>{const m=String(t).match(/(\d+):(\d+)\s*(am|pm)/i);if(!m)return ''
 const to12=t=>{if(!t)return '';let[h,m]=t.split(':').map(Number);const ap=h>=12?'pm':'am';h=h%12||12;return `${h}:${String(m).padStart(2,'0')} ${ap}`};
 const kb=n=>n>1e6?(n/1e6).toFixed(1)+' MB':Math.max(1,Math.round(n/1e3))+' KB';
 const uid=()=>Math.random().toString(36).slice(2,10);
+// Last names are for Tom's side only. The couple's page never gets them.
+const full=c=>[[c.p1,c.l1],[c.p2,c.l2]].map(x=>x.filter(Boolean).join(' ')).join(' & ');
 const couple=()=>`${S.c.p1} & ${S.c.p2}`;
 const getPath=(o,p)=>p.split('.').reduce((a,k)=>a==null?a:a[k],o);
 function setPath(o,p,v){const k=p.split('.');for(let i=0;i<k.length-1;i++){if(o[k[i]]==null)o[k[i]]=/^\d+$/.test(k[i+1])?[]:{};o=o[k[i]]}o[k[k.length-1]]=v}
@@ -252,18 +254,68 @@ async function addFiles(list,tl){
 
 // ---------- notes ----------
 function rN(){
-  return `<div class="tabhead"><h2>Notes from Tom</h2>${TOM?'<div class="tomonly">Only you see this: pin notes for the couple. They can reply.</div>':'<div class="gbar">Things I want you to have handy. Reply anytime.</div>'}</div>
+  return `${rAsk()}<div class="tabhead" style="margin-top:34px"><h2>Notes from Tom</h2>${TOM?'<div class="tomonly">Only you see this: pin notes for the couple. They can reply.</div>':'<div class="gbar">Things I want you to have handy. Reply anytime.</div>'}</div>
   ${TOM?`<div class="card tomcard" style="margin-bottom:14px"><label for="newnote" style="color:var(--ink)">New note</label><textarea id="newnote" rows="3" style="margin:8px 0"></textarea><button class="pri" data-act="addnote">Pin note</button></div>`:''}
   <div class="notes">${S.c.notes.length?S.c.notes.map((n,i)=>`<div class="card"><div class="pin">Pinned by Tom · ${esc(n.d)}${TOM?` · <button class="link" data-act="delnote" data-i="${i}" style="padding:0">Remove</button>`:''}</div><p style="color:var(--ink);white-space:pre-wrap">${esc(n.t)}</p>${(n.r||[]).map(r=>`<div class="reply"><b>${esc(r.by)}</b> · <span class="small">${esc(r.d)}</span><br>${esc(r.t)}</div>`).join('')}<div class="rbox"><input id="rp-${i}" placeholder="Write a reply" aria-label="Reply to this note"><button data-act="reply" data-i="${i}">Reply</button></div></div>`).join(''):'<p class="small">No notes yet.</p>'}</div>
   <div class="card home"><img src="${MONO}" alt="MOT icon"><div><h3>Put your portal on your home screen</h3><p class="small" style="margin:6px 0 0">iPhone: tap Share, then Add to Home Screen. Android: tap the menu, then Add to Home screen. It opens like an app.</p></div></div>`;
 }
+
+// ---------- questions: the couple asks, Tom answers ----------
+// What someone is typing stays in drafts until it's sent, so a refresh never loses it.
+const drafts={};
+const qLast=m=>m.r&&m.r.length?m.r[m.r.length-1]:m;
+const qOpen=m=>!m.done&&qLast(m).by==='c';
+const when=t=>new Date(t).toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
+const dBox=(k,ph,lab,rows=2)=>`<textarea data-draft="${esc(k)}" id="d-${esc(k)}" rows="${rows}" maxlength="4000" placeholder="${esc(ph)}" aria-label="${esc(lab)}">${esc(drafts[k]||'')}</textarea>`;
+const bubble=(m,who)=>`<div class="msg ${m.by==='t'?'mt':'mc'}"><p class="small">${esc(m.by==='t'?'Tom':who)} · ${when(m.at)}</p><p>${esc(m.t)}</p></div>`;
+// Tom's newest answer the couple hasn't opened yet. Remembered on their own phone or computer.
+const seenKey=()=>'mot-seen-'+S.c.id;
+const lastAns=()=>(S.c.msgs||[]).flatMap(m=>(m.r||[]).filter(r=>r.by==='t').map(r=>({...r,q:m.t}))).sort((a,b)=>b.at.localeCompare(a.at))[0];
+function newAns(){if(TOM)return null;const a=lastAns();let s='';try{s=localStorage.getItem(seenKey())||''}catch(e){}return a&&a.at>s?a:null}
+function markSeen(){const a=!TOM&&lastAns();if(a)try{localStorage.setItem(seenKey(),a.at)}catch(e){}}
+const okMail=e=>/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(String(e||'').trim());
+const mailNote=ok=>S.set.answerMail===false?'Answer emails are off in Settings.':ok?'They get one email, 30 minutes after your last answer.':"<b>No email on file,</b> so they won't get one. Add it in Consult notes.";
+function rAsk(){
+  const c=S.c,ms=c.msgs||[],who=couple();
+  const one=m=>`<div class="card thread ${TOM&&qOpen(m)?'wait':''}">${bubble(m,who)}${(m.r||[]).map(r=>bubble(r,who)).join('')}
+    <div class="rbox">${dBox(m.id,TOM?'Write your answer':'Add to this question',TOM?'Your answer':'Add to this question',TOM&&qOpen(m)?3:1)}<button class="${TOM&&qOpen(m)?'pri':''}" data-act="sendmsg" data-k="${esc(m.id)}" data-id="${esc(c.id)}">${TOM?'Answer':'Send'}</button></div>
+    ${TOM?(qOpen(m)?`<button class="link" data-act="donemsg" data-k="${esc(m.id)}" data-id="${esc(c.id)}">Already answered another way</button>`:''):(qOpen(m)?'<p class="small">Sent. Tom will answer right here.</p>':'')}</div>`;
+  return `<div class="tabhead"><h2>${TOM?'Their questions':'Ask Tom'}</h2>${TOM?'<div class="tomonly">They ask in their portal and see your answer there. '+mailNote(okMail(c.em))+'</div>':'<div class="gbar">Wondering about anything? Ask me here. My answer shows up right below your question.</div>'}</div>
+  ${TOM?'':`<div class="card askbox">${dBox('new','What would you like to know?','Your question for Tom',3)}<div><button class="pri" data-act="sendmsg" data-k="new" data-id="${esc(c.id)}">Send to Tom</button></div></div>`}
+  <div class="notes">${ms.map(one).join('')||(TOM?`<p class="small">No questions from ${esc(c.p1)} and ${esc(c.p2)} yet.</p>`:'')}</div>`;
+}
+// The dashboard's list of everything waiting on Tom, oldest first.
+const allAsks=()=>S.list.flatMap(c=>(c.asks||[]).map(m=>({c,m}))).sort((a,b)=>qLast(a.m).at.localeCompare(qLast(b.m).at));
+function rAsks(){
+  const l=allAsks();if(!l.length)return '';
+  return `<section class="asks"><h3>Waiting for your answer <span class="cnt">${l.length}</span></h3>${l.map(({c,m})=>`<div class="card tomcard thread"><p class="askwho"><button class="namelink" data-act="open" data-id="${esc(c.id)}" data-go="n">${esc(full(c))}</button></p>${bubble(m,c.p1+' & '+c.p2)}${(m.r||[]).map(r=>bubble(r,c.p1+' & '+c.p2)).join('')}
+  <div class="rbox">${dBox(m.id,'Write your answer','Your answer to '+c.p1+' and '+c.p2)}<button class="pri" data-act="sendmsg" data-k="${esc(m.id)}" data-id="${esc(c.id)}">Answer</button></div>
+  <p class="small" style="margin:8px 0 0">${mailNote(c.mail)}</p><button class="link" data-act="donemsg" data-k="${esc(m.id)}" data-id="${esc(c.id)}">Already answered another way</button></div>`).join('')}</section>`;
+}
+async function sendMsg(b,done){
+  const k=b.dataset.k,id=b.dataset.id,t=(drafts[k]||'').trim();if(!t&&!done){$('d-'+k)?.focus();return}
+  if(b.disabled)return;b.disabled=true;let r;
+  try{r=await M.api('msg',Object.assign({id,t:done?'':t},k==='new'?{}:{q:k},done?{done:true}:{}));if(r.err)throw new Error(r.err)}
+  catch(e){b.disabled=false;alertBox(e&&/full/.test(e.message)?'This list of questions is full. Please email or text instead.':"That didn't send. What you wrote is still here. Check your connection and try again.");return}
+  if(!done)delete drafts[k];
+  const x=S.list.find(x=>x.id===id);if(x)x.asks=r.msgs.filter(qOpen);
+  if(S.c&&S.c.id===id){S.c.msgs=r.msgs;saved(S.c,r)}
+  const y=scrollY;if(S.view==='portal')redraw();else render();scrollTo(0,y);
+}
+// The dashboard checks for new questions every 2 minutes, when you aren't in the middle of something.
+setInterval(async()=>{
+  const calm=()=>TOM&&S.view==='overview'&&S.mtab==='couples'&&S.mn==null&&!S.c&&!document.hidden&&!typing()&&$('modal').hidden;
+  if(!calm())return;
+  try{const r=await M.api('list',{});const sig=l=>JSON.stringify(l.map(c=>[c.id,c.u,c.stage,(c.asks||[]).length]));if(!calm()||sig(r.list)===sig(S.list))return;S.list=r.list;const y=scrollY;render();scrollTo(0,y)}catch(e){}
+},120000);
 
 // ---------- consult notes (Tom only) ----------
 function rConsult(){
   const c=S.c,v=f=>esc(c[f]||'');
   return `<div class="tabhead"><h2>Consult notes</h2><p class="private tomonly">${svg('c')}<span>Only you see this. ${esc(c.p1)} and ${esc(c.p2)} never do, even with their link.</span></p></div>
   <div class="card fields tomcard" style="margin-bottom:14px"><h3>Key information</h3>
-  <div class="two"><label>Person 1 first name<input id="cn-p1" data-path="p1" value="${v('p1')}"></label><label>Person 2 first name<input id="cn-p2" data-path="p2" value="${v('p2')}"></label></div>
+  <div class="two"><label>Person 1 first name<input id="cn-p1" data-path="p1" value="${v('p1')}"></label><label>Person 1 last name<input id="cn-l1" data-path="l1" value="${v('l1')}"></label></div>
+  <div class="two"><label>Person 2 first name<input id="cn-p2" data-path="p2" value="${v('p2')}"></label><label>Person 2 last name<input id="cn-l2" data-path="l2" value="${v('l2')}"></label></div>
   <div class="two"><label>Phone<input id="cn-ph" type="tel" data-path="ph" value="${v('ph')}"></label><label>Email<input id="cn-em" type="email" data-path="em" value="${v('em')}"></label></div>
   <div class="two"><label>Wedding date<input id="cn-d" type="date" data-path="date" value="${v('date')}"></label><label>Location<input id="cn-l" data-path="loc" value="${v('loc')}" placeholder="City, State"></label></div>
   ${(()=>{let i=c.vendors.findIndex(x=>x.r==='Venue');if(i<0){c.vendors.unshift({id:'v-Venue',r:'Venue',n:'',e:'',p:'',i:'',fixed:true,o:true});i=0}return `<div class="two"><label>Venue<input id="cn-v" data-path="vendors.${i}.n" value="${esc(c.vendors[i].n||'')}"></label><span class="mapcell">${mapLink(c.vendors[i].n,c.loc,'cn-map')}</span></div>`})()}
@@ -411,8 +463,8 @@ function vExport(){
 
 // ---------- portal shell ----------
 const tabsFor=()=>TABS.filter(t=>t[0]!=='c'||TOM);
-function badge(k){return {h:'',q:qProg(S.q,S.c.ans)[2]+'%',s:S.c.shots.filter(x=>x.t.trim()).length,v:vFilled(),t:S.c.tl.mode==='planner'?'Planner':S.c.tl.mode?S.c.tl.rows.length:'Not started',f:S.c.files.length,n:S.c.notes.length,c:'Only you'}[k]}
-function rTab(){return ({h:rH,q:rQ,s:rS,v:rV,t:rT,f:rF,n:rN,c:rConsult})[S.tab]()}
+function badge(k){return {h:'',q:qProg(S.q,S.c.ans)[2]+'%',s:S.c.shots.filter(x=>x.t.trim()).length,v:vFilled(),t:S.c.tl.mode==='planner'?'Planner':S.c.tl.mode?S.c.tl.rows.length:'Not started',f:S.c.files.length,n:TOM&&S.c.msgs?.some(qOpen)?S.c.msgs.filter(qOpen).length+' to answer':newAns()?'New answer':S.c.notes.length+(S.c.msgs||[]).length,c:'Only you'}[k]}
+function rTab(){if(S.tab==='n')markSeen();return ({h:rH,q:rQ,s:rS,v:rV,t:rT,f:rF,n:rN,c:rConsult})[S.tab]()}
 // A plain stand-in until the couple adds their photo.
 const SIL=['data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 400 500%22 preserveAspectRatio=%22xMidYMax slice%22%3E%3Cdefs%3E%3ClinearGradient id=%22s%22 x1=%220%22 y1=%220%22 x2=%220%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%23b9b3a8%22/%3E%3Cstop offset=%221%22 stop-color=%22%23f0dcc4%22/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width=%22400%22 height=%22500%22 fill=%22url%28%23s%29%22/%3E%3Cg%3E%3Ccircle cx=%22292%22 cy=%22196%22 r=%2226%22 fill=%22%23fff%22 opacity=%22.55%22/%3E%3Cpath d=%22M0 310L62 250 96 272 168 168 196 204 214 192 282 282 330 252 400 304V500H0z%22 fill=%22%23a39e98%22/%3E%3Cpath d=%22M168 168l-30 44 18-8 10 14 14-12 12 10 4-12z%22 fill=%22%23fff%22 opacity=%22.6%22/%3E%3Cpath d=%22M0 352C60 322 110 342 160 326S290 304 400 346V500H0z%22 fill=%22%237d786f%22/%3E%3Cpath d=%22M0 402C90 366 190 372 400 408V500H0z%22 fill=%22%2356524a%22/%3E%3Cpath d=%22M0 462C120 428 260 432 400 466V500H0z%22 fill=%22%232b2925%22/%3E%3Cg fill=%22%232b2925%22%3E%3Ccircle cx=%22186%22 cy=%22345%22 r=%2210%22/%3E%3Cpath d=%22M174 360q12-7 24 0l3 40-4 48h-9l-2-40-3 40h-9l-3-48z%22/%3E%3Ccircle cx=%22217%22 cy=%22352%22 r=%229.500%22/%3E%3Cpath d=%22M206 367q11-7 22 0l3 37-4 44h-8l-2-36-3 36h-8l-3-44z%22/%3E%3Cpath d=%22M196 366l16 22-4 5-15-16z%22/%3E%3C/g%3E%3C/g%3E%3C/svg%3E',
 'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 400 500%22 preserveAspectRatio=%22xMidYMax slice%22%3E%3Cdefs%3E%3ClinearGradient id=%22s%22 x1=%220%22 y1=%220%22 x2=%220%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%23a9b0b3%22/%3E%3Cstop offset=%221%22 stop-color=%22%23e9e2d8%22/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width=%22400%22 height=%22500%22 fill=%22url%28%23s%29%22/%3E%3Cg transform=%22translate%28400 0%29 scale%28-1 1%29%22%3E%3Ccircle cx=%22292%22 cy=%22196%22 r=%2226%22 fill=%22%23fff%22 opacity=%22.55%22/%3E%3Cpath d=%22M0 310L62 250 96 272 168 168 196 204 214 192 282 282 330 252 400 304V500H0z%22 fill=%22%2398a0a1%22/%3E%3Cpath d=%22M168 168l-30 44 18-8 10 14 14-12 12 10 4-12z%22 fill=%22%23fff%22 opacity=%22.6%22/%3E%3Cpath d=%22M0 352C60 322 110 342 160 326S290 304 400 346V500H0z%22 fill=%22%23727a79%22/%3E%3Cpath d=%22M0 402C90 366 190 372 400 408V500H0z%22 fill=%22%234d5452%22/%3E%3Cpath d=%22M0 462C120 428 260 432 400 466V500H0z%22 fill=%22%23262a29%22/%3E%3Cg fill=%22%23262a29%22%3E%3Ccircle cx=%22186%22 cy=%22345%22 r=%2210%22/%3E%3Cpath d=%22M174 360q12-7 24 0l3 40-4 48h-9l-2-40-3 40h-9l-3-48z%22/%3E%3Ccircle cx=%22217%22 cy=%22352%22 r=%229.500%22/%3E%3Cpath d=%22M206 367q11-7 22 0l3 37-4 44h-8l-2-36-3 36h-8l-3-44z%22/%3E%3Cpath d=%22M196 366l16 22-4 5-15-16z%22/%3E%3C/g%3E%3C/g%3E%3C/svg%3E'];
@@ -463,7 +515,7 @@ const MT=[['couples','Couples'],['bw','Wedding Qs'],['be','Engagement Qs'],['tpl
 function rOverview(){
   const lc=S.mtab==='couples'&&S.mn!=null&&S.c?S.c:null;
   if(lc){const d=inqDays({inqAt:lc.misc&&lc.misc.inqAt,retAt:lc.misc&&lc.misc.retAt});
-    return `<div class="topbar"><div><button data-act="back">&larr; Tom's Overview</button></div></div><header class="band"><div class="hd"><button class="cphoto" data-act="photo" aria-label="Add or change the photo of ${esc(lc.p1)} and ${esc(lc.p2)}" title="Add or change the photo"><img src="${pic(lc,1)}" alt=""><span class="plus" aria-hidden="true">+</span></button><div class="who"><h1>${esc(lc.p1)} &amp; ${esc(lc.p2)}</h1><p>${[lc.date?fmtLong(lc.date):'Date not set',esc(lc.loc||'Location not set')].join(' · ')}</p><p class="sub">${d!=null?`<span class="inqhd"><b>${d}</b> ${d===1?'day':'days'} since inquiry</span>`:''}<span id="saved">All changes saved</span></p></div><img class="mono" src="${MONO}" alt="MOT Photography"></div></header>
+    return `<div class="topbar"><div><button data-act="back">&larr; Tom's Overview</button></div></div><header class="band"><div class="hd"><button class="cphoto" data-act="photo" aria-label="Add or change the photo of ${esc(lc.p1)} and ${esc(lc.p2)}" title="Add or change the photo"><img src="${pic(lc,1)}" alt=""><span class="plus" aria-hidden="true">+</span></button><div class="who"><h1>${esc(full(lc))}</h1><p>${[lc.date?fmtLong(lc.date):'Date not set',esc(lc.loc||'Location not set')].join(' · ')}</p><p class="sub">${d!=null?`<span class="inqhd"><b>${d}</b> ${d===1?'day':'days'} since inquiry</span>`:''}<span id="saved">All changes saved</span></p></div><img class="mono" src="${MONO}" alt="MOT Photography"></div></header>
   <div class="mtop">${rConsult()}</div>`}
   return `<header class="band"><div class="hd"><div class="who"><h1>Tom's Overview</h1><p>Only you can open this page, signed in as your work Google account.</p></div><img class="mono" src="${MONO}" alt="MOT Photography"></div></header>
   <div class="mtop"><div class="mbar"><div class="seg">${MT.map(([k,l])=>`<button data-act="mtab" data-m="${k}" aria-pressed="${S.mtab===k}">${l}</button>`).join('')}</div>
@@ -483,7 +535,7 @@ function rCouples(){
   const list=S.list.filter(c=>c.stage===S.cf).sort((a,b)=>S.cf==='retired'?newest(a,b):S.cf==='archived'?byWedding(a,b):S.cf==='lead'?(b.inqAt||b.u||'').localeCompare(a.inqAt||a.u||''):(a.date||'9').localeCompare(b.date||'9'));
   const n=k=>S.list.filter(c=>c.stage===k).length;
   const sub={lead:'Newest inquiries. No portal link until they book.',client:'Booked couples, soonest wedding first. Click any part to jump to it.',retired:"Links are off. Backed up once a month. Newest first.",archived:'Finished and put away. Links are off and backups have stopped.'}[S.cf];
-  return `<div class="mbar"><div class="seg">${[['lead','Leads'],['client','Clients'],['retired','Retired'],['archived','Archived']].map(([k,l])=>`<button data-act="cf" data-m="${k}" aria-pressed="${S.cf===k}">${l} (${n(k)})</button>`).join('')}</div><span class="small">${sub}</span></div>
+  return `${rAsks()}<div class="mbar"><div class="seg">${[['lead','Leads'],['client','Clients'],['retired','Retired'],['archived','Archived']].map(([k,l])=>`<button data-act="cf" data-m="${k}" aria-pressed="${S.cf===k}">${l} (${n(k)})</button>`).join('')}</div><span class="small">${sub}</span></div>
   ${list.length?'':'<p class="small">Nobody here right now.</p>'}
   ${S.cf==='archived'?rArchived(list):S.cf==='retired'?[['Completed',list.filter(c=>!isLost(c))],['Lost',list.filter(isLost)]].map(([h,l])=>`<h3 class="rgrp">${h} <span class="small">(${l.length})</span></h3>${l.length?l.map(card).join(''):'<p class="small">Nobody here yet.</p>'}`).join(''):list.map(card).join('')}`;
 }
@@ -505,7 +557,7 @@ function card(c){const id=esc(c.id),go=c.stage==='lead'?'notes':'open';
   const plain=c.stage==='lead',inq=plain||(isDone(c)&&isLost(c)),or=(l,v)=>v?esc(v):l+': TBD',wd=wedDays(c);
   // One fact per row, always in the same order.
   const rows=`<p>${c.date?fmtShort(c.date):'Date: TBD'}</p>${inq?dayPill(c,!plain)||'<p>Days since inquiry: TBD</p>':wd?`<p>${wd}</p>`:''}<p>${or('Location',c.loc)}</p><p>${hasVenue(c.venue)?mapLink(c.venue,c.loc):'Venue: TBD'}</p><p class="pkg">Package: ${esc(c.pkg)||'TBD'}</p>`;
-  const head=()=>`<div class="cid">${plain?`<span class="cpic"><img src="${pic(c)}" alt=""></span>`:`<button class="cpic" data-act="${go}" data-id="${id}" aria-label="Open ${esc(c.p1)} and ${esc(c.p2)}"><img src="${pic(c)}" alt=""></button>`}<div><h3>${plain?`<span class="namelink">${esc(c.p1)} &amp; ${esc(c.p2)}</span>`:`<button class="namelink" data-act="${go}" data-id="${id}">${esc(c.p1)} &amp; ${esc(c.p2)}</button>`}</h3>${rows}`;
+  const head=()=>`<div class="cid">${plain?`<span class="cpic"><img src="${pic(c)}" alt=""></span>`:`<button class="cpic" data-act="${go}" data-id="${id}" aria-label="Open ${esc(c.p1)} and ${esc(c.p2)}"><img src="${pic(c)}" alt=""></button>`}<div><h3>${plain?`<span class="namelink">${esc(full(c))}</span>`:`<button class="namelink" data-act="${go}" data-id="${id}">${esc(full(c))}</button>`}</h3>${(c.asks||[]).length?`<button class="askpill" data-act="open" data-id="${id}" data-go="n">${c.asks.length} question${c.asks.length===1?'':'s'} to answer</button>`:''}${rows}`;
   if(c.stage==='lead')return `<article class="card cpl leadc" data-act="notes" data-id="${id}">${head()}<p class="last">Inquiry: ${esc(longDay(c.inqAt)||c.got)||'TBD'}</p></div></div>
   <div class="inq">${esc(c.inq)||'No inquiry message saved.'}</div>
   <div class="cact"><button class="pri" data-act="notes" data-id="${id}">Consult notes</button><button data-act="book" data-id="${id}">Booked</button><button data-act="retire" data-id="${id}">Didn't book</button></div></article>`;
@@ -517,7 +569,7 @@ function card(c){const id=esc(c.id),go=c.stage==='lead'?'notes':'open';
   const m=c.prog,mt=(l,val,p,tab,qs)=>`<button class="m" data-act="open" data-id="${id}" data-go="${tab}"${qs?` data-qs="${qs}"`:''} aria-label="Open ${esc(c.p1)} and ${esc(c.p2)}: ${l}, ${esc(val)}"><span class="ml">${l}</span><span class="bar"><i style="width:${p}%"></i></span><b>${esc(val)}</b></button>`;
   const since=c.date?-daysTo(c.date):-1,talk=since>=0&&since<=30&&!c.recap; // from the wedding day until the interview is saved
   return `<article class="card cpl">${head()}<p class="last">Last changed: ${longDay(c.u)||'TBD'}</p></div></div>
-  <div class="meters">${mt('Wedding Qs',m.q+'%',m.q,'q','w')}${m.e!=null?mt('Engagement Qs',m.e+'%',m.e,'q','e'):`<button class="m off" data-act="open" data-id="${id}" data-go="q" aria-label="Open ${esc(c.p1)} and ${esc(c.p2)}: Engagement Qs, inactive"><span class="ml">Engagement Qs</span><b>Inactive</b></button>`}${mt('Portraits',`${m.s} groups`,m.s?100:0,'s')}${mt('Vendors',`${m.v} vendors`,Math.min(100,m.v*20),'v')}${mt('Timeline',m.t,m.t==='Not started'?0:100,'t')}${mt('Files',`${m.f} files`,m.f?100:0,'f')}</div>
+  <div class="meters">${mt('Wedding Qs',m.q+'%',m.q,'q','w')}${m.e!=null?mt('Engagement Qs',m.e+'%',m.e,'q','e'):`<button class="m off" data-act="open" data-id="${id}" data-go="q" aria-label="Open ${esc(c.p1)} and ${esc(c.p2)}: Engagement Qs, inactive"><span class="ml">Engagement Qs</span><b>Inactive</b></button>`}${mt('Portraits',`${m.s} group${m.s===1?'':'s'}`,m.s?100:0,'s')}${mt('Vendors',`${m.v} vendor${m.v===1?'':'s'}`,Math.min(100,m.v*20),'v')}${mt('Timeline',m.t,m.t==='Not started'?0:100,'t')}${mt('Files',`${m.f} file${m.f===1?'':'s'}`,m.f?100:0,'f')}</div>
   <div class="cact">${talk?`<button class="pri talk" data-act="open" data-id="${id}" data-go="c" data-to="interview">Day interview</button>`:''}<button class="${talk?'':'pri'}" data-act="open" data-id="${id}">Open portal</button><button data-act="open" data-id="${id}" data-go="c">Consult notes</button><button data-act="copy" data-id="${id}">Copy link</button><button data-act="retire" data-id="${id}">Retire</button></div></article>`;
 }
 function rBank(b){
@@ -554,7 +606,7 @@ function saveTpl(now){
 }
 function rSet(){
   const tg=(k,t,s)=>`<div class="tog"><div><b>${t}</b><span class="small">${s}</span></div><span class="sw"><input type="checkbox" id="set-${k}" data-set="${k}" ${S.set[k]?'checked':''} aria-label="${t}"><i></i></span></div>`;
-  return `<div class="card">${tg('tomMail','Email me when a couple changes something','One email per couple after 10 quiet minutes, listing what changed.')}${tg('coupleMail','Email couples when I make changes','Built and ready. Off for now.')}
+  return `<div class="card">${tg('tomMail','Morning email','One email at 6 am listing every couple who changed something or asked you a question. Quiet day, no email.')}${tg('answerMail','Email couples when I answer','One email, 30 minutes after your last answer to that couple. Another answer starts the 30 minutes over.')}${tg('coupleMail','Email couples when I make other changes','Built and ready. Off for now.')}
   <div class="tog"><div><b>Portal web address</b><span class="small">Your GitHub Pages address for the couple page. Couple links are built from it.</span><input id="set-portalUrl" data-set="portalUrl" value="${esc(S.set.portalUrl||'')}" placeholder="https://yourname.github.io/portal/" style="margin-top:8px"></div></div></div>
   <div class="card bkset"><h3>Couples' Home page</h3><label for="set-tomPhone">Your phone number</label><input id="set-tomPhone" data-set="tomPhone" type="tel" value="${esc(S.set.tomPhone||'')}" style="margin-top:8px"><p class="small">Shows in the first row of their vendor team. Leave it blank to show only your email.</p>
   <label for="set-weatherKey">Google Weather key</label><input id="set-weatherKey" data-set="weatherKey" type="password" autocomplete="off" value="${esc(S.set.weatherKey||'')}" style="margin-top:8px"><p class="small" id="homemsg" role="status">Turns on the live 10-day forecast. Couples never see it. Without it, they see past weather only.</p></div>
@@ -569,10 +621,11 @@ function askYesNo(title,msg,act,i){openModal(`<h2>${title}</h2><p style="margin-
 async function refreshList(){const r=await M.api('list',{});S.list=r.list;S.q=r.q;S.eq=r.eq||[];S.ex=r.ex;S.set=r.s||{}}
 // ---------- read a pasted inquiry email ----------
 // Works with "LABEL" on one line and the answer below it, or "Label: answer" on one line.
-const LF=[['p1',/^(your |person 1 )?(first )?name$|^first name$/],['last',/^(your )?last name$/],
-  ['p2',/(partner|fianc|spouse|significant other|person 2|other half|future (husband|wife|spouse))\S*('s)?( first)?( name)?$/],
+const LF=[['got',/^(inquired( on)?|inquiry date|date (they )?(wrote|inquired))$/],['p1',/^(your |person 1 )?(first )?name$|^first name$/],['last',/^(your )?last name$/],
+  ['l2',/(partner|fianc|spouse|significant other|person 2|other half)\S*('s)? last name$/],['p2',/(partner|fianc|spouse|significant other|person 2|other half|future (husband|wife|spouse))\S*('s)?( first)?( name)?$/],
   ['em',/e-?mail/],['ph',/phone|cell|mobile|number$/],['date',/date/],['venue',/^(?!.*(location|city)).*venue/],['loc',/venue|location|where|city|town/],
   ['pl',/planner|coordinator/],['inq',/message|tell (me|us)|details|comments|anything else|questions?$|about (you|your)/]];
+const ymdOf=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
 function parseInquiry(txt){
   const lines=String(txt).replace(/\r/g,'').split('\n').map(l=>l.trim());const out={},extra=[];let key=null,label='',buf=[];
   const kind=l=>{const t=l.replace(/[:*]+$/,'').trim().toLowerCase();const k=LF.find(([,r])=>r.test(t));return k?k[0]:null};
@@ -588,19 +641,19 @@ function parseInquiry(txt){
     if(label)buf.push(l)}
   flush();
   if(out.p1){const [one,two]=out.p1.split(/\s*(?:&|\band\b|\+)\s*/i);const [a,...b]=one.trim().split(/\s+/);out.p1=a;if(!out.last&&b.length)out.last=b.join(' ');if(two&&!out.p2)out.p2=two.trim()}
-  if(out.p2)out.p2=out.p2.split(/\s+/)[0];
+  if(out.p2){const [a,...b]=out.p2.split(/\s+/);out.p2=a;if(!out.l2&&b.length)out.l2=b.join(' ')}
+  out.l1=out.last;
   if(out.ph){const d=out.ph.replace(/\D/g,'').replace(/^1(?=\d{10}$)/,'');if(d.length===10)out.ph=`(${d.slice(0,3)}) ${d.slice(3,6)}-${d.slice(6)}`}
   if(out.em)out.em=(out.em.match(/[^\s<>()]+@[^\s<>()]+\.[a-z]{2,}/i)||[out.em])[0];
-  if(out.date){const d=new Date(out.date.replace(/(\d)(st|nd|rd|th)\b/,'$1'));out.date=isNaN(d)?'':`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`}
+  for(const k of ['date','got'])if(out[k]){const d=new Date(out[k].replace(/(\d)(st|nd|rd|th)\b/,'$1'));out[k]=isNaN(d)?'':ymdOf(d)}
   if(out.pl){const v=out.pl;out.pl=/^\s*no\b|not yet|none/i.test(v)?'No':/^\s*(yes|yep|yeah)\b/i.test(v)?'Yes':/not sure|maybe|unsure/i.test(v)?'Not sure yet':'Yes';if(out.pl==='Yes'&&!/^\s*(yes|yep|yeah)\s*$/i.test(v))out.pln=v.replace(/^\s*(yes|yep|yeah)[,.!:\s-]*/i,'')}
-  if(out.last)extra.unshift('Last name: '+out.last);
   out.inq=[out.inq||'',extra.length?extra.join('\n'):''].filter(Boolean).join('\n\n');
   return out;
 }
 function fillLead(txt){
-  const f=parseInquiry(txt),map={p1:'c-p1',p2:'c-p2',ph:'c-ph',em:'c-em',date:'c-d',loc:'c-l',venue:'c-v',pl:'c-pl',pln:'c-pln',inq:'c-inq'};
-  Object.entries(map).forEach(([k,id])=>{const el=$(id);if(el)el.value=f[k]||(k==='pl'?'Not sure yet':'')});
-  const nice={p1:'Person 1',p2:'Person 2',em:'email',ph:'phone',date:'wedding date',venue:'venue',loc:'location',inq:'message'};
+  const f=parseInquiry(txt),map={p1:'c-p1',l1:'c-l1',p2:'c-p2',l2:'c-l2',ph:'c-ph',em:'c-em',date:'c-d',loc:'c-l',venue:'c-v',pl:'c-pl',pln:'c-pln',inq:'c-inq',got:'c-got'};
+  Object.entries(map).forEach(([k,id])=>{const el=$(id);if(el)el.value=f[k]||(k==='pl'?'Not sure yet':k==='got'?ymdOf(new Date()):'')});
+  const nice={p1:'Person 1',l1:'Person 1 last name',p2:'Person 2',l2:'Person 2 last name',em:'email',ph:'phone',date:'wedding date',venue:'venue',loc:'location',inq:'message'};
   const got=Object.keys(nice).filter(k=>f[k]),miss=Object.keys(nice).filter(k=>!f[k]);
   $('c-found').innerHTML=txt.trim()?`<b>Found:</b> ${got.map(k=>nice[k]).join(', ')||'nothing yet'}.${miss.length?` <b>Missing:</b> ${miss.map(k=>nice[k]).join(', ')}. Add them below now or later.`:''}${!f.p2?' Person 2 saves as TBD.':''}`:'';
 }
@@ -609,10 +662,11 @@ function newLead(){
   <div class="gbar" style="margin-top:12px">Copy the whole inquiry email and paste it here. I'll fill in what I find below. Check it, add anything missing now or later, then save.</div>
   <label class="fl" style="display:block">Paste the inquiry email<textarea id="c-paste" rows="5" placeholder="Paste the inquiry email here"></textarea></label>
   <p class="small" id="c-found" aria-live="polite"></p>
-  <form id="cform" class="fields" style="margin-top:16px"><div class="two"><label>Person 1 first name<input id="c-p1" required></label><label>Person 2 first name<input id="c-p2" placeholder="Leave blank if unknown (saves as TBD)"></label></div>
+  <form id="cform" class="fields" style="margin-top:16px"><div class="two"><label>Person 1 first name<input id="c-p1" required></label><label>Person 1 last name<input id="c-l1"></label></div>
+  <div class="two"><label>Person 2 first name<input id="c-p2" placeholder="Leave blank if unknown (saves as TBD)"></label><label>Person 2 last name<input id="c-l2"></label></div>
   <div class="two"><label>Phone<input id="c-ph" type="tel"></label><label>Email<input id="c-em" type="email"></label></div>
   <div class="two"><label>Wedding date (if they know it)<input id="c-d" type="date"></label><label>Location<input id="c-l" placeholder="City, State"></label></div>
-  <div class="two"><label>Venue<input id="c-v"></label><span></span></div>
+  <div class="two"><label>Venue<input id="c-v"></label><label>Date they wrote to you<input id="c-got" type="date" value="${ymdOf(new Date())}" max="${ymdOf(new Date())}"></label></div>
   <div class="two"><label>Working with a planner or coordinator?<select id="c-pl"><option>Not sure yet</option><option>Yes</option><option>No</option></select></label><label>Planner name and contact<input id="c-pln"></label></div>
   <label>Their inquiry message<textarea id="c-inq" rows="4"></textarea></label><div><button class="pri" id="c-go">Save lead</button></div></form>`);
 }
@@ -678,13 +732,13 @@ function rWx(){
   return box(w+l+(TOM?`<div class="tomonly">Only you see this. Map pin: ${esc(d.place)}. If it's wrong, fix the venue or location in Consult notes.${d.nokey?' Add your Google Weather key in Settings to turn on the live forecast.':''}</div>`:''));
 }
 function rH(){
-  const c=S.c,st=nextSteps(),past=c.date&&daysTo(c.date)<0,n=c.notes[0],tom=c.tom||{},team=c.vendors.filter(vHas),open=c.vendors.filter(v=>v.r&&!vHas(v)).map(v=>nm(v.r));
+  const c=S.c,st=nextSteps(),past=c.date&&daysTo(c.date)<0,n=c.notes[0],na=newAns(),tom=c.tom||{},team=c.vendors.filter(vHas),open=c.vendors.filter(v=>v.r&&!vHas(v)).map(v=>nm(v.r));
   setTimeout(loadWx,0);
   const tel=p=>p?`<a href="tel:${esc(String(p).replace(/[^\d+]/g,''))}">${esc(p)}</a>`:'',mail=e=>e?`<a href="mailto:${esc(e)}">${esc(e)}</a>`:'';
   const row=(r,nme,p,e)=>`<tr><td data-l="Vendor">${esc(r)}</td><td data-l="Name">${nme}</td><td data-l="Phone">${tel(p)}</td><td data-l="Email">${mail(e)}</td></tr>`;
   return `<div class="tabhead"><h2>Home</h2></div><div class="home1">
   <section class="card"><h3>Your next steps</h3>${st.length?`<ol class="steps">${st.map(x=>`<li><button ${x.photo?'data-act="photo"':`data-act="gotab" data-go="${x.tab}" data-qs="${x.qs||''}"`}><span><b>${esc(x.t)}</b><span class="small">${esc(x.s)}</span></span><i aria-hidden="true">&rsaquo;</i></button></li>`).join('')}</ol>`:`<p>${past?"Nothing left for you to do here. Your portal stays open, so come back anytime.":"You're all caught up. Nothing needed from you right now."}</p>`}</section>
-  <section class="card"><h3>Latest from Tom</h3>${n?`<p class="hnote">${esc(n.t)}</p><p class="small">${esc(n.d)}</p><button data-act="gotab" data-go="n">${c.notes.length>1?`See all ${c.notes.length} notes`:'Reply to this note'}</button>`:'<p class="small">No notes yet.</p>'}</section></div>
+  <section class="card"><h3>Latest from Tom</h3>${na?`<p class="small">Tom answered: ${esc(na.q.length>90?na.q.slice(0,90)+'...':na.q)}</p><p class="hnote">${esc(na.t)}</p><button data-act="gotab" data-go="n">See the answer</button>`:n?`<p class="hnote">${esc(n.t)}</p><p class="small">${esc(n.d)}</p><button data-act="gotab" data-go="n">${c.notes.length>1?`See all ${c.notes.length} notes`:'Reply to this note'}</button>`:'<p class="small">No notes yet.</p>'}${TOM?'':'<p style="margin:12px 0 0"><button class="link" data-act="gotab" data-go="n">Ask Tom a question</button></p>'}</section></div>
   ${rWx()}
   <section class="card"><h3>Your vendor team</h3><table class="vt"><thead><tr><th>Vendor</th><th>Name</th><th>Phone</th><th>Email</th></tr></thead><tbody>${row('Photographer','Tom, MOT Photography',tom.p,tom.e)}${team.map(v=>row(nm(v.r||'Vendor'),v.r==='Venue'&&hasVenue(v.n)?mapLink(v.n,c.loc):esc(v.n),v.p,v.e)).join('')}</tbody></table>
   ${open.length?`<p class="small">Still to add: ${esc(open.join(', '))}.</p>`:''}<button data-act="gotab" data-go="v">Edit vendor team</button></section>`;
@@ -749,6 +803,7 @@ document.addEventListener('click',async e=>{
   if(a==='tlxls'){dl(b,tlXls);return}
   if(a==='delfile'){c.files.splice(i,1);saveWhole('files');redraw();return}
   if(a==='reply'){const inp=$('rp-'+i),t=inp.value.trim();if(!t)return;(c.notes[i].r=c.notes[i].r||[]).push({id:uid(),by:TOM?'Tom':couple(),t,d:todayShort()});saveWhole('notes');redraw();return}
+  if(a==='sendmsg'||a==='donemsg'){await sendMsg(b,a==='donemsg');return}
   if(a==='addnote'){const t=$('newnote').value.trim();if(!t)return;c.notes.unshift({id:uid(),t,d:todayShort(),r:[]});saveWhole('notes');redraw();return}
   if(a==='delnote'){const t=(c.notes[i]?.t||'').replace(/<[^>]+>/g,'');askYesNo('Delete this note?',`"${esc(t.slice(0,90))}${t.length>90?'...':''}" and its replies will be removed for you and the couple.`,'dodelnote',i);return}
   if(a==='dodelnote'){closeModal();c.notes.splice(i,1);saveWhole('notes');redraw();return}
@@ -782,6 +837,7 @@ document.addEventListener('click',async e=>{
 });
 document.addEventListener('input',e=>{
   const el=e.target;
+  if(el.dataset.draft){drafts[el.dataset.draft]=el.value;return}
   if(el.id==='c-paste'){fillLead(el.value);return}
   if(el.dataset.tpl){S.set.consultTpl=el.innerHTML;saveTpl();return}
   if(!S.c&&!el.dataset.set)return;
@@ -819,7 +875,7 @@ document.addEventListener('change',e=>{
 document.addEventListener('submit',async e=>{
   e.preventDefault();
   if(e.target.id==='cform'){
-    const f={p1:$('c-p1').value.trim(),p2:$('c-p2').value.trim()||'TBD',ph:$('c-ph').value.trim(),em:$('c-em').value.trim(),date:$('c-d').value,loc:$('c-l').value.trim(),venue:$('c-v').value.trim(),pl:$('c-pl').value,pln:$('c-pln').value.trim(),inq:$('c-inq').value.trim()};
+    const f={p1:$('c-p1').value.trim(),p2:$('c-p2').value.trim()||'TBD',l1:$('c-l1').value.trim(),l2:$('c-l2').value.trim(),ph:$('c-ph').value.trim(),em:$('c-em').value.trim(),date:$('c-d').value,loc:$('c-l').value.trim(),venue:$('c-v').value.trim(),pl:$('c-pl').value,pln:$('c-pln').value.trim(),inq:$('c-inq').value.trim(),got:$('c-got').value};
     if(!f.p1){$('c-p1').focus();return}
     const r=await busy($('c-go'),()=>M.api('newLead',{f}));closeModal();S.cf='lead';await refreshList();await openCouple(r.id,'notes');return}
   if(e.target.id==='bform'){

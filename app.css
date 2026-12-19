@@ -661,3 +661,20 @@ html[data-look] .steps button:hover{background:var(--soft)}
 .ivd summary{cursor:pointer;padding:8px 0}.ivd textarea{font-size:16px}
 #interview{scroll-margin-top:20px}
 @media(max-width:760px){html[data-look=studio] .cact .talk{grid-column:1/-1}}
+/* ---------- questions and answers ---------- */
+.thread .msg{border-radius:12px;padding:10px 14px;margin:0 0 8px;max-width:88%}
+.thread .msg p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--ink)}
+.thread .msg p.small{font-size:14px;color:var(--mid);margin-bottom:2px}
+.msg.mc{background:light-dark(#f1eee8,#34312c)}
+.msg.mt{background:light-dark(#e4ece2,#2c3a2c);margin-left:auto!important}
+.thread .rbox{align-items:flex-end}.thread .rbox textarea{flex:1;min-width:0;min-height:44px}
+.thread .link{margin-top:8px}
+.askbox{display:grid;gap:12px;margin-bottom:16px}
+.asks{margin:0 0 28px}.asks h3{margin:0 0 12px}.asks .card{margin-bottom:10px}
+.asks .cnt,.askpill{background:light-dark(#c0392b,#a93226);color:#fff;border-radius:999px;font-size:15px;font-weight:600}
+.asks .cnt{padding:2px 10px;margin-left:6px}
+html[data-look] .askpill{border:0;min-height:32px;padding:3px 14px;margin:2px 0 6px;display:block}
+.askwho{font-size:20px;margin:0 0 10px!important}
+html[data-look=studio] .m .ml{white-space:normal}html[data-look=studio] .meters{align-items:end}
+@media(max-width:600px){.thread .rbox{flex-direction:column;align-items:stretch}.thread .msg{max-width:96%}}
+@media(min-width:761px){html[data-look=studio] .asks h3{min-height:54px;display:flex;align-items:center;margin-bottom:14px;padding-right:150px}}
