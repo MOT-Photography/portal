@@ -7,7 +7,7 @@ const M=window.MOT,TOM=M.mode==='tom';
 // Two looks, one set of colors: the couple's page leads with their photo, Tom's Overview is a studio with a side panel.
 document.documentElement.dataset.look=TOM?'studio':'photo';
 const P1='{P1}',P2='{P2}';
-const TABS=[['h','Home','Home'],['q','Questions','Questions'],['s','Portraits','Portraits'],['v','Vendor team','Vendors'],['t','Timeline','Timeline'],['f','Files','Files'],['n','Messages','Messages'],['c','Consult notes','Consult']];
+const TABS=[['h','Home','Home'],['q','Questionnaires','Questions'],['s','Portraits','Portraits'],['v','Vendor team','Vendors'],['t','Timeline','Timeline'],['f','Files','Files'],['n','Messages','Messages'],['c','Consult notes','Consult']];
 const ICON={h:'<path d="M4 11l8-7 8 7M6 9.5V20h12V9.5M10 20v-6h4v6"/>',pin:'<path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>',q:'<path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/>',s:'<circle cx="9" cy="8" r="3"/><circle cx="17" cy="9" r="2.5"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M15.5 14.5c3 0 5.5 1.8 5.5 5.5"/>',v:'<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="11" r="2"/><path d="M6 16c.5-1.4 1.6-2 3-2s2.5.6 3 2M14 10h4M14 13h4"/>',t:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',f:'<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/>',n:'<path d="M4 5h16v11H9l-5 4z"/>',c:'<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>'};
 const ROLES=['Venue','Planner / Coordinator','Florist','Caterer','Dessert','DJ/Musician','Hair','Makeup','Rentals','Videographer','Officiant',`${P1}'s Dress / Suit Shop`,`${P1}'s Dress / Suit Brand`,`${P2}'s Dress / Suit Shop`,`${P2}'s Dress / Suit Brand`,`${P1}'s Ring`,`${P2}'s Ring`];
 const TIMES=Array.from({length:288},(_,k)=>String(Math.floor(k/12)).padStart(2,'0')+':'+String(k%12*5).padStart(2,'0'));
@@ -116,24 +116,28 @@ function rQ(){
 
 // ---------- portraits (family shot list) ----------
 const SL={
+  imp:"This page is where you plan who's in your portraits. The photos you list here are specifically for the formal family portraits planned in your timeline.",
   intro:'List the family groups you would like photographed, names only. Add them in any order. I may move them into an order that goes faster on the wedding day.',
   who:`For each group, remember to include whether ${P1}, ${P2} or both of you are in the photo.`,
   fam:"Family doesn't mean blood. It can be anyone on that person's side of the relationship who they want included in the formal portraits."
 };
+// Wedding party is on until someone picks No. No only hides the boxes: what was typed stays saved and comes back with Yes.
+const wpOn=c=>(c.ex||{}).wpOn!=='No';
 function rS(){
   const c=S.c,parts=[`${esc(c.p1)}'s family`,`${esc(c.p2)}'s family`,'Both families together'];
   const ta=(k,ph,rows,lab)=>`<textarea id="ex-${k}" data-path="ex.${k}" rows="${rows}" placeholder="${esc(ph)}"${lab?` aria-label="${esc(lab)}"`:''}>${esc(c.ex[k]??(k==='people1'?c.ex.people||'':''))}</textarea>`;
-  return `<div class="tabhead">${TOM?'<div class="tomonly tomdl"><button data-act="sxls">Download Excel</button><span>Only you</span></div>':''}<h2>Portraits</h2><div class="tools" style="margin:14px 0 0"><button data-act="shotex" data-i="0">See how other couples filled this out</button></div></div>
+  return `<div class="tabhead">${TOM?'<div class="tomonly tomdl"><button data-act="sxls">Download Excel</button><span>Only you</span></div>':''}<h2>Portraits</h2><div class="gbar"><span class="imp">Important: </span>${esc(SL.imp)}</div></div>
   <section class="psec"><h3>Who's in your family photos</h3><div class="gbar">A name and relationship for each person, one per line, like "Jerry (dad)".</div><div class="gbar">${esc(SL.fam)}</div>
   <div class="cols"><label class="col f1"><b>${esc(c.p1)}'s family</b>${ta('people1','Sandy (mom)\nJerry (dad)\nShane (brother)',6)}</label><label class="col f2"><b>${esc(c.p2)}'s family</b>${ta('people2','Pat (mom)\nLuis (dad)\nAna (sister)',6)}</label></div></section>
   <section class="psec"><h3>Directions</h3>${TOM?'<div class="tomonly">Only you see this: drag rows, or use the arrows, to put the groups in your fastest shooting order. The couple sees the same list in the same order.</div>':''}<div class="gbar">${sw(SL.intro)}</div><div class="gbar">${sw(SL.who)}</div>
+  <div class="tools exbtn"><button data-act="shotex" data-i="0">See how other couples filled this out</button></div>
   ${c.misc.sorted?`<div class="${TOM?'tomonly':'note'}">${TOM?'The couple sees: ':''}Sorted by Tom for the fastest flow on the day.</div>`:''}
   <div class="keys">${parts.map((p,i)=>`<span class="f${i+1}">${p}</span>`).join('')}</div>
   <ol class="shots" id="shots">${c.shots.map((s,i)=>`<li class="shot f${s.f}" draggable="true" data-i="${i}"><span class="grip" aria-hidden="true">&#8942;&#8942;</span><span class="num">${i+1}</span><textarea rows="1" id="shot-${esc(s.id)}" data-path="shots.${i}.t" placeholder="Who's in this photo?" aria-label="Group ${i+1}, ${parts[s.f-1]}">${esc(s.t)}</textarea><span class="mv"><button data-act="up" data-i="${i}" aria-label="Move group ${i+1} up" ${i?'':'disabled'}>&#8593;</button><button data-act="down" data-i="${i}" aria-label="Move group ${i+1} down" ${i<c.shots.length-1?'':'disabled'}>&#8595;</button><button data-act="delshot" data-i="${i}" aria-label="Remove group ${i+1}">&times;</button></span></li>`).join('')}</ol>
   <div class="addrow"><input id="newshot" placeholder="New group, like: ${esc(c.p1)} &amp; ${esc(c.p2)}, Grandpa Joe" aria-label="New group"><select id="newfam" aria-label="Which family">${parts.map((p,i)=>`<option value="${i+1}">${p}</option>`).join('')}</select><button class="pri" data-act="addshot">Add group</button></div></section>
-  <section class="psec"><h3 class="wph">Wedding Party</h3><div class="gbar">(If you're doing a wedding party, please fill out. Otherwise, ignore.)</div>
-  <div class="cols"><label class="col f1"><b>${esc(c.p1)}'s wedding party</b>${ta('wp1','Kate (Maid of Honor)\nMia (sister)\nLauren',5)}</label><label class="col f2"><b>${esc(c.p2)}'s wedding party</b>${ta('wp2','Chris (Best Man)\nShane (brother)\nDev',5)}</label></div>
-  <div class="fl"><label for="ex-wp"><b>Wedding party photos</b></label><div class="gbar">We'll capture group and individual photos, but if you have any specific requests, list them here.</div>${ta('wp','Example: one photo with just our college friends',3)}</div></section>
+  <section class="psec"><h3>Wedding party</h3><div class="wpq"><span id="wpq">Do you have a wedding party?</span><div class="seg" role="group" aria-labelledby="wpq">${['Yes','No'].map(o=>`<button data-act="wpon" data-m="${o}" aria-pressed="${wpOn(c)===(o==='Yes')}">${o}</button>`).join('')}</div></div>
+  ${wpOn(c)?`  <div class="cols"><label class="col f1"><b>${esc(c.p1)}'s wedding party</b>${ta('wp1','Kate (Maid of Honor)\nMia (sister)\nLauren',5)}</label><label class="col f2"><b>${esc(c.p2)}'s wedding party</b>${ta('wp2','Chris (Best Man)\nShane (brother)\nDev',5)}</label></div>
+  <div class="fl"><label for="ex-wp"><b>Wedding party photos</b></label><div class="gbar">We'll capture group and individual photos, but if you have any specific requests, list them here.</div>${ta('wp','Example: one photo with just our college friends',3)}</div>`:''}</section>
   <section class="psec"><h3><label for="ex-mob">Mobility notes</label></h3><div class="gbar">List any mobility issues or concerns I need to be mindful of. Example: Jerry is in a wheelchair. Example: Shane is blind.</div>${ta('mob','Example: Jerry uses a wheelchair',3)}</section>`;
 }
 function moveShot(from,to){const sh=S.c.shots;if(to<0||to>=sh.length||from===to)return;const[x]=sh.splice(from,1);sh.splice(to,0,x);saveWhole('shots');if(TOM&&!S.c.misc.sorted){S.c.misc.sorted=true;saveWhole('misc')}redraw()}
@@ -418,9 +422,9 @@ async function sXls(){
   const shots=c.shots.filter(x=>x.t&&String(x.t).trim());
   shots.forEach((x,i)=>rows.push([cell(i+1,{f:x.f}),cell(x.t,{f:x.f}),cell(LBL[x.f]||'',{f:x.f})]));
   if(!shots.length)para('(no groups yet)');
-  rows.push([]);rows.push(head('Wedding Party'));
-  rows.push([cell(''),cell(`${c.p1}'s wedding party`,{f:1,font:{bold:true}}),cell(`${c.p2}'s wedding party`,{f:2,font:{bold:true}})]);two(ex.wp1,ex.wp2);
-  rows.push([cell(''),cell('Wedding party photos',{font:{bold:true}})]);para(ex.wp);
+  rows.push([]);rows.push(head('Wedding party'));
+  if(!wpOn(c))para('No wedding party');else{rows.push([cell(''),cell(`${c.p1}'s wedding party`,{f:1,font:{bold:true}}),cell(`${c.p2}'s wedding party`,{f:2,font:{bold:true}})]);two(ex.wp1,ex.wp2);
+  rows.push([cell(''),cell('Wedding party photos',{font:{bold:true}})]);para(ex.wp)}
   rows.push([]);rows.push(head('Mobility notes'));para(ex.mob);
   const ws=X.utils.aoa_to_sheet(rows);ws['!cols']=[{wch:5},{wch:58},{wch:34}];ws['!merges']=merges;
   const wb=X.utils.book_new();X.utils.book_append_sheet(wb,ws,'Portraits');
@@ -724,7 +728,7 @@ function rWx(){
     <p class="small">Forecasts can change, so check back each day. ${M.preview?'Sample forecast for this testing site. ':''}Source: Includes weather data from Google.</p></section>`;
   }else if(y&&y.length){
     const avg=Math.round(y.reduce((a,x)=>a+x.hi,0)/y.length),start=pd(c.date);start.setDate(start.getDate()-9);
-    w=`<section class="card"><h3>${day} in the last ${y.length} years</h3><p class="hbig">${avg}&deg; average high</p><div class="yrs">${y.map(x=>`<div><span>${x.y}</span><b>${x.hi}&deg;</b><span>${x.lo==null?'Low not recorded':`Low ${x.lo}&deg;`}</span><span>${rainSay(x.rain)}</span></div>`).join('')}</div>
+    w=`<section class="card"><h3>${day} over the last ${y.length} years</h3><p class="hbig">${avg}&deg; average high</p><div class="yrs">${y.map(x=>`<div><span>${x.y}</span><b>${x.hi}&deg;</b><span>${x.lo==null?'Low not recorded':`Low ${x.lo}&deg;`}</span><span>${rainSay(x.rain)}</span></div>`).join('')}</div>
     <p class="small">${d.live?'The live forecast will show here when it is ready.':`Your live 10-day forecast starts ${start.toLocaleDateString('en-US',{month:'long',day:'numeric'})}.`} Past weather from NOAA's ${esc(titled(d.past.station))} station${d.past.mi>1?`, about ${d.past.mi} miles from your venue`:''}.</p></section>`;
   }else w=`<section class="card"><h3>Weather</h3><p class="small">No past weather is on record near your venue.</p></section>`;
   const l=d.light?`<section class="card"><h3>Sunset and best light</h3><p class="hbig">Sunset ${esc(d.light.set)}</p><div class="sunbar" aria-hidden="true"></div><p>${d.light.soft?`The softest light starts around ${esc(d.light.soft)}. It's a great time for photos of just you two.`:''}</p><p class="small">For ${day}. Hills and trees can hide the sun a little sooner.</p></section>`:'';
@@ -737,11 +741,11 @@ function rH(){
   const row=(r,nme,p,e)=>`<tr><td data-l="Vendor">${esc(r)}</td><td data-l="Name">${nme}</td><td data-l="Phone">${tel(p)}</td><td data-l="Email">${mail(e)}</td></tr>`;
   return `<div class="tabhead"><h2>Home</h2></div><div class="home1">
   <section class="card"><h3>Your next steps</h3>${st.length?`<ol class="steps">${st.map(x=>`<li><button ${x.photo?'data-act="photo"':`data-act="gotab" data-go="${x.tab}" data-qs="${x.qs||''}"`}><span><b>${esc(x.t)}</b><span class="small">${esc(x.s)}</span></span><i aria-hidden="true">&rsaquo;</i></button></li>`).join('')}</ol>`:`<p>${past?"Nothing left for you to do here. Your portal stays open, so come back anytime.":"You're all caught up. Nothing needed from you right now."}</p>`}</section>
-  <section class="card"><h3>Latest from Tom</h3>${na?`<p class="small">Tom answered: ${esc(na.q.length>90?na.q.slice(0,90)+'...':na.q)}</p><p class="hnote">${esc(na.t)}</p><button data-act="gotab" data-go="n">See the answer</button>`:n?`<p class="hnote">${esc(n.t)}</p><p class="small">${esc(n.d)}</p><button data-act="gotab" data-go="n">${c.notes.length>1?`See all ${c.notes.length} notes`:'Reply to this note'}</button>`:'<p class="small">No notes yet.</p>'}${TOM?'':'<p style="margin:12px 0 0"><button class="link" data-act="gotab" data-go="n">Ask Tom a question</button></p>'}</section></div>
+  <section class="card"><h3>Latest from Tom</h3>${na?`<p class="small">Tom answered: ${esc(na.q.length>90?na.q.slice(0,90)+'...':na.q)}</p><p class="hnote">${esc(na.t)}</p><button data-act="gotab" data-go="n">See the answer</button>`:n?`<p class="hnote">${esc(n.t)}</p><p class="small">${esc(n.d)}</p><button data-act="gotab" data-go="n">${c.notes.length>1?`See all ${c.notes.length} notes`:'Reply to this note'}</button>`:'<p class="small">No notes yet.</p>'}${TOM?'':'<button data-act="gotab" data-go="n">Ask Tom a question</button>'}</section></div>
   ${rWx()}
   <section class="card"><h3>Your vendor team</h3><table class="vt"><thead><tr><th>Vendor</th><th>Name</th><th>Phone</th><th>Email</th></tr></thead><tbody>${row('Photographer','Tom, MOT Photography',tom.p,tom.e)}${team.map(v=>row(nm(v.r||'Vendor'),v.r==='Venue'&&hasVenue(v.n)?mapLink(v.n,c.loc):esc(v.n),v.p,v.e)).join('')}</tbody></table>
   ${open.length?`<p class="small">Still to add: ${esc(open.join(', '))}.</p>`:''}<button data-act="gotab" data-go="v">Edit vendor team</button></section>
-  <div class="card home"><img src="${MONO}" alt="MOT icon"><div><h3>Put your portal on your home screen</h3><p class="small" style="margin:6px 0 0">iPhone: tap Share, then Add to Home Screen. Android: tap the menu, then Add to Home screen. It opens like an app.</p></div></div>`;
+  <div class="card home"><img src="${MONO}" alt="MOT icon"><div><h3>Put your portal on your phone's home screen</h3><p class="small" style="margin:6px 0 0">iPhone: tap Share, then Add to Home Screen. Android: tap the menu, then Add to Home screen. It opens like an app.</p></div></div>`;
 }
 
 // ---------- shared ----------
@@ -775,6 +779,7 @@ document.addEventListener('click',async e=>{
   const a=b.dataset.act,i=+b.dataset.i,id=b.dataset.id;if(!a)return;
   const c=S.c;
   if(a==='mclose'){closeModal();return}
+  if(a==='wpon'){const y=scrollY;commit('ex.wpOn',b.dataset.m);redraw();scrollTo(0,y);document.querySelector(`[data-act=wpon][data-m=${b.dataset.m}]`)?.focus({preventScroll:true});return}
   if(a==='qs'){S.qs=b.dataset.m;redraw();return}
   if(a==='shotex'){shotEx(i);return}
   if(a==='photo'){photoModal(false);return}

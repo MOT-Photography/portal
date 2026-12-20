@@ -252,7 +252,9 @@ button.m:hover,button.m:focus-visible{background:var(--soft)}
 .points li{margin-bottom:4px}
 .psec{margin:0 0 30px}
 .psec>h3{margin-bottom:6px}
-.wph{font-weight:700}
+.wpq{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;margin:12px 0 0;font-size:18px;color:var(--ink)}
+.exbtn{margin:16px 0 0}
+.gbar .imp{color:light-dark(#b3261e,#ee8676)!important}
 .cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:12px;margin-bottom:14px}
 .col{display:block;border-radius:8px;padding:12px 14px 14px 16px;color:var(--ink)}
 .col textarea{margin-top:8px;background:var(--card)}
@@ -305,7 +307,7 @@ nav.tabs button,.mv button,.namelink,.inqlink,button.m,.link,.sheet .x,.topbar b
 .inqlink{border-radius:0}
 button.m{border-radius:8px}
 .cphoto,.cpic{border-radius:50%}
-.psec>.gbar+.keys,.psec>.gbar+.note,.psec>.gbar+.tomonly{margin-top:30px}
+.psec>.gbar+.keys,.psec>.gbar+.note,.psec>.gbar+.tomonly,.psec>.exbtn+.keys,.psec>.exbtn+.note,.psec>.exbtn+.tomonly{margin-top:24px}
 
 /* every button matches "+ Add a vendor": dark glass pill */
 button,.btn{background:linear-gradient(180deg,#55514a,#2a2825);color:#fff;border-color:rgba(0,0,0,.35);box-shadow:inset 0 1px 0 rgba(255,255,255,.22),0 3px 12px rgba(36,35,32,.28)}
@@ -635,7 +637,7 @@ html[data-look] .steps button:hover{background:var(--soft)}
 .steps b{display:block;font-weight:500;font-size:19px;color:var(--ink)}.steps .small{display:block}
 .steps i{font-style:normal;font-size:26px;line-height:1;color:var(--mid)}
 .hnote{white-space:pre-wrap;color:var(--ink);display:-webkit-box;-webkit-line-clamp:6;-webkit-box-orient:vertical;overflow:hidden}
-.home1 .card>button{margin-top:14px}
+.home1 .card>button{margin-top:14px;width:12em;max-width:100%;text-align:center}.home1 .card>button+button{display:block;margin-top:10px}
 .yrs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0}
 .yrs div,.fc div{background:light-dark(#f4f2ee,#34312a);border-radius:10px;padding:10px;display:grid;gap:1px;align-content:start;font-size:15.5px;line-height:1.3}
 .yrs b{font-weight:500;font-size:25px;color:var(--ink)}
