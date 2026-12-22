@@ -764,3 +764,7 @@ html[data-look=studio] .cshell{padding-top:0;max-width:none}html[data-look=studi
 .ph .mv button,.plan .bank .mv button{min-height:36px;min-width:36px;padding:0 6px}.ph .mv{display:flex;gap:4px;flex:none}.ph .mv .bed{padding:0 10px;text-decoration:underline;text-underline-offset:3px}.ph .nox{width:36px}
 .plan .bt{font-size:18px;color:var(--ink)}.plan .bt small{display:block;font-size:15.5px;line-height:1.35;color:light-dark(#6b6862,#a8a49b)}.plan .bt em,.ph h3 em{font-style:normal}
 .psteps{padding-left:24px;margin:0}.psteps li{margin-bottom:8px}.oldtpl{margin-top:20px}.oldtpl summary{cursor:pointer;font-size:19px;color:var(--ink)}
+/* the consult menu on shorter screens: tighter rows, and a scroll bar that stays dark */
+.cj{scrollbar-width:thin;scrollbar-color:#5c5851 transparent}
+@media(min-width:761px) and (max-height:940px){html[data-look] .cj button{min-height:34px;padding:3px 12px}.cseg{padding:2px 0 6px}}
+@media(max-width:760px){.cj{scrollbar-width:none}}
