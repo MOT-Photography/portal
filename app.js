@@ -43,7 +43,7 @@ const snap=v=>v===undefined?null:JSON.parse(JSON.stringify(v));
 const norm=c=>{c.ans=c.ans||{};c.eans=c.eans||{};c.recap=c.recap||{};c.misc=c.misc||{};c.ex=c.ex||{};if(c.tl?.rows)c.tl.rows.sort(rowOrder);c.base=snap(c);return c};
 const pend=new Map(),sending=new Set();let inflight=0;
 // was = the version just before this save. If it isn't the one on this page, the other person changed something: fetch it as soon as it's safe.
-function saved(c,r){if(!r||!r.u)return;if(r.was===c.u)c.u=r.u;else if(S.c===c)stale=true}
+function saved(c,r){if(!r||!r.u)return;if(r.share){c.share=r.share;const b=$('share');if(b)b.outerHTML=shareBox()}if(r.was===c.u)c.u=r.u;else if(S.c===c)stale=true}
 function status(t,err){for(const id of ['saved','nsaved']){const el=$(id);if(el){el.textContent=t;el.classList.toggle('err',!!err)}}}
 function queue(part,path,get){const c=S.c,key=c.id+'|'+part+'|'+path,old=pend.get(key);if(old)clearTimeout(old.t);status('Saving...');const job={part,path,get:()=>get(c),c};job.t=setTimeout(()=>flush(key,job),800);pend.set(key,job)}
 async function flush(key,job,leaving){
@@ -93,16 +93,31 @@ function sections(list=curList()){const out=[];let cur=null;list.forEach(q=>{if(
 function qProg(list=curList(),ans=S.c[curPart()]){const qs=list.filter(isQ);const a=qs.filter(q=>answered(q,ans)).length;return[a,qs.length,qs.length?Math.round(a/qs.length*100):0]}
 const qText=(a,t)=>`${a} of ${t} answered.`;
 function hint(h){if(!h)return '';const lines=h.split('\n');const li=lines.filter(l=>l.startsWith('- '));const top=lines.filter(l=>!l.startsWith('- ')).join(' ');return `<div class="hint">${sw(top)}${li.length?`<ul>${li.map(l=>`<li>${sw(l.slice(2))}</li>`).join('')}</ul>`:''}</div>`}
+// The permission questions come already checked: every place, and yes to names. That is only what shows on the screen.
+// Nothing counts as a yes until the couple taps the button or changes a box, so Tom never sees a yes they didn't give.
+const NOSH=/don.t share/i,isPm=q=>q.k==='m'&&(q.o||[]).some(o=>NOSH.test(o)),isPs=q=>q.k==='s'&&(q.o||[]).some(o=>/^yes.*use our names/i.test(o));
+const permQs=()=>{const l=curList(),m=l.find(isPm);return {m,s:m&&l.find(isPs)}};
+const permDef=q=>isPm(q)?{c:q.o.map((o,j)=>NOSH.test(o)?-1:j).filter(j=>j>=0),x:''}:{c:q.o.findIndex(o=>/^yes/i.test(o)),x:''};
+function permWait(){ // which permission answers are still only suggestions
+  const {m,s}=permQs(),a=S.c[curPart()];if(!m)return [];
+  if(a[m.id]&&(a[m.id].c||[]).some(j=>NOSH.test(m.o[j])))return [];
+  return [m,s].filter(q=>q&&a[q.id]==null);
+}
+function permBar(){
+  const w=permWait().length;
+  return TOM?`<div class="tomonly" id="permbar" ${w?'':'hidden'}>Only you see this: they haven't confirmed these yet. The checks are only the starting choices, so please don't count them as a yes.</div>`
+    :`<div class="permbar" id="permbar" ${w?'':'hidden'}><p>I've checked these to start. Change anything you like, then tap the button.</p><button class="pri" data-act="permok">Save these choices</button></div>`;
+}
 function rItem(q){
   if(q.k==='i')return `<div class="info">${sw(q.t).split(/\n+/).map(p=>`<p>${p}</p>`).join('')}</div>`;
   if(q.k==='n')return `<div class="info"><p><b class="imp">Important:</b> ${sw(q.t)}</p></div>`;
-  const req=/\s\*$/.test(q.t),text=q.t.replace(/\s*\*$/,''),v=S.c[curPart()][q.id];
+  const req=/\s\*$/.test(q.t),text=q.t.replace(/\s*\*$/,''),pq=permQs(),v=S.c[curPart()][q.id]??(q===pq.m||q===pq.s?permDef(q):undefined);
   const lab=`${sw(text)}${req?'<span class="req">Required</span>':''}`;
   if(q.k==='t')return `<div class="qi"><label for="${q.id}">${lab}</label>${hint(q.h)}<input id="${q.id}" data-q="${q.id}" value="${esc(typeof v==='string'?v:'')}"></div>`;
   if(q.k==='l')return `<div class="qi"><label for="${q.id}">${lab}</label>${hint(q.h)}<textarea id="${q.id}" data-q="${q.id}" rows="4">${esc(typeof v==='string'?v:'')}</textarea></div>`;
   const type=q.k==='s'?'radio':'checkbox',opts=q.o||[],hasOther=opts.includes('Other');
   const on=j=>q.k==='m'?(v?.c||[]).includes(j):v?.c===j;
-  return `<fieldset class="qi" style="border:0;padding:0;margin:0"><legend class="ql">${lab}${q.k==='m'?'<span class="req">Check all that apply</span>':''}</legend>${hint(q.h)}<div class="opts">${opts.map((o,j)=>o==='Other'?'':`<label class="opt"><input type="${type}" name="${q.id}" id="${q.id}-${j}" value="${j}" data-q="${q.id}" ${on(j)?'checked':''}><span>${sw(o)}</span></label>`).join('')}${hasOther?`<label class="other"><span>Other:</span><input id="${q.id}-x" data-q="${q.id}" data-x="1" value="${esc(v?.x||'')}"></label>`:''}</div></fieldset>`;
+  return `<fieldset class="qi" style="border:0;padding:0;margin:0"><legend class="ql">${lab}${q.k==='m'?'<span class="req">Check all that apply</span>':''}</legend>${hint(q.h)}<div class="opts">${opts.map((o,j)=>o==='Other'?'':`<label class="opt"><input type="${type}" name="${q.id}" id="${q.id}-${j}" value="${j}" data-q="${q.id}" ${on(j)?'checked':''}><span>${sw(o)}</span></label>`).join('')}${hasOther?`<label class="other"><span>Other:</span><input id="${q.id}-x" data-q="${q.id}" data-x="1" value="${esc(v?.x||'')}"></label>`:''}</div></fieldset>${q===(pq.s||pq.m)?permBar():''}`;
 }
 function rQ(){
   const w=curW(),[a,t,p]=qProg(),secs=sections();
@@ -313,24 +328,102 @@ setInterval(async()=>{
 },120000);
 
 // ---------- consult notes (Tom only) ----------
+// The sections and questions come from the Consult script (S.set.plan), shared by every card. Only the answers live on the card, in consult.a.
+// Three rows are tied to the rest of the card: the venue (vendor team), the planner, and the package.
+const cnPlan=()=>S.set?.plan?.s||[];
+const cnA=k=>S.c.consult.a?.[k]||'';
+const cnVenue=()=>S.c.vendors.find(x=>x.r==='Venue')||{};
+const cnBooked=()=>S.c.stage==='client'||(isDone(S.c)&&S.c.key);
+const cnTitle=x=>x.id==='pkg'&&cnBooked()&&x.t==='Package I pitched'?'Package booked':nm(x.t);
+function cnHas(x){
+  const c=S.c,t=v=>String(v||'').trim();
+  if(x.id==='venue')return t(cnVenue().n);if(x.id==='pkg')return t(c.consult.pkg);
+  if(x.id==='planner')return [c.pl==='Yes'||c.pl==='No'?c.pl:'',t(c.pln)].filter(Boolean).join(': ');
+  return [cnA(x.id+'-c'),t(cnA(x.id))].filter(Boolean).join(': ');
+}
+// Something taken out of the script still shows on a card that has an answer under it.
+const cnGone=(s,x)=>s.off||x.off;
+const cnItems=s=>s.i.filter(x=>!cnGone(s,x)||(x.k!=='r'&&cnHas(x)));
+const cnSecs=()=>cnPlan().filter(s=>!s.off||cnItems(s).length);
+const cnBare=h=>{const d=new DOMParser().parseFromString(String(h||'').replace(/<(br|\/div|\/p|\/li)[^>]*>/gi,'\n'),'text/html');return d.body.textContent.replace(/\s+/g,' ').trim()};
+// Notes typed before December 21, 2026 sit in one big box. A copy of the old script nobody typed in isn't worth showing.
+const cnOld=()=>{const o=cnBare(S.c.consult.call);return !!o&&o!==cnBare(S.set?.consultTpl)};
+function cnNav(){
+  const b=(id,t,n)=>`<button data-act="cngo" data-go="${id}"><span>${t}</span>${n?`<small id="n-${id}"></small>`:''}</button>`;
+  return `<nav class="cj" aria-label="Jump to">${S.view==='portal'?'<button class="cjb" data-tab="h">&larr; Their portal</button>':''}<div class="cseg">${[['call','On the call'],['read','Read back']].map(([k,l])=>`<button data-act="cnview" data-v="${k}" aria-pressed="${(S.cv||'call')===k}">${l}</button>`).join('')}</div>${cnOld()?b('old','Earlier notes'):''}${cnSecs().map(s=>b(s.id,esc(nm(s.t)),1)).join('')}${S.c.key?b('interview','Wedding day interview'):''}</nav>`;
+}
 function rConsult(){
-  const c=S.c,v=f=>esc(c[f]||'');
-  return `<div class="tabhead"><h2>Consult notes</h2><p class="private tomonly">${svg('c')}<span>Only you see this. ${esc(c.p1)} and ${esc(c.p2)} never do, even with their link.</span></p></div>
-  <div class="card fields tomcard" style="margin-bottom:14px"><h3>Key information</h3>
-  <div class="two"><label>Person 1 first name<input id="cn-p1" data-path="p1" value="${v('p1')}"></label><label>Person 1 last name<input id="cn-l1" data-path="l1" value="${v('l1')}"></label></div>
-  <div class="two"><label>Person 2 first name<input id="cn-p2" data-path="p2" value="${v('p2')}"></label><label>Person 2 last name<input id="cn-l2" data-path="l2" value="${v('l2')}"></label></div>
-  <div class="two"><label>Phone<input id="cn-ph" type="tel" data-path="ph" value="${v('ph')}"></label><label>Email<input id="cn-em" type="email" data-path="em" value="${v('em')}"></label></div>
-  <div class="two"><label>Wedding date<input id="cn-d" type="date" data-path="date" value="${v('date')}"></label><label>Location<input id="cn-l" data-path="loc" value="${v('loc')}" placeholder="City, State"></label></div>
-  ${(()=>{let i=c.vendors.findIndex(x=>x.r==='Venue');if(i<0){c.vendors.unshift({id:'v-Venue',r:'Venue',n:'',e:'',p:'',i:'',fixed:true,o:true});i=0}return `<div class="two"><label>Venue<input id="cn-v" data-path="vendors.${i}.n" value="${esc(c.vendors[i].n||'')}"></label><span class="mapcell">${mapLink(c.vendors[i].n,c.loc,'cn-map')}</span></div>`})()}
-  <div class="two"><label>Working with a planner or coordinator?<select id="cn-pl" data-path="pl">${['Yes','No','Not sure yet'].map(o=>`<option ${o===c.pl?'selected':''}>${o}</option>`).join('')}</select></label><label>Planner name and contact<input id="cn-pln" data-path="pln" value="${v('pln')}"></label></div>
-  <label>Their inquiry message<textarea id="cn-inq" data-path="consult.inq" rows="4">${esc(c.consult.inq||'')}</textarea></label></div>
-  <div class="card fields tomcard" style="margin-bottom:14px"><h3><label for="cn-pkg">${c.stage==='client'||(isDone(c)&&c.key)?'Package Booked:':'Package I Pitched:'}</label></h3><input id="cn-pkg" data-path="consult.pkg" value="${esc(c.consult.pkg||'')}"></div>
-  <div class="card fields tomcard"><div class="vrow" style="justify-content:space-between;flex-wrap:wrap"><h3>Consult call</h3><span class="small" id="nsaved">Saves as you type</span></div>
-  <div id="cn-call" class="call" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Consult call notes" data-path="consult.call">${c.consult.call||''}</div><div><button class="pri" data-act="savenotes">Save</button></div></div>${c.key?rInterview():''}`;
+  const c=S.c,read=S.cv==='read';
+  return `<div class="cn"><div class="facts" id="facts"></div>
+  <p class="cpriv">${svg('c')}<span>Only you see this page. ${esc(c.p1)} and ${esc(c.p2)} never do, even with their link.</span><span id="nsaved" role="status">Saves as you type</span></p>
+  ${read?cnRead():`<div class="card cinq"><h3><label for="cn-inq">Their inquiry message</label></h3><textarea id="cn-inq" data-path="consult.inq" rows="1" placeholder="Paste their first message here.">${esc(c.consult.inq||'')}</textarea></div>
+  ${cnOld()?`<section id="old"><h2>Earlier notes</h2><p class="s">From before this page had sections, just as you left them. You can still edit them.</p><div id="cn-call" class="call" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Earlier notes" data-path="consult.call">${c.consult.call}</div></section>`:''}
+  ${cnSecs().map(cnSec).join('')}`}</div>
+  ${c.key&&!read?rInterview():''}
+  <aside class="cside" id="cside" aria-label="Quick notes"><button class="cx" data-act="cnshut">Close</button><h3><label for="cn-words">Their exact words</label></h3><p>Always here, wherever you are on the page. Type what they say, the way they say it.</p><textarea id="cn-words" data-path="consult.a.words">${esc(cnA('words'))}</textarea></aside>
+  <button class="pri cqn" data-act="cnquick">Quick note</button>`;
+}
+function cnSec(s){
+  const it=cnItems(s),r=it.filter(x=>x.k==='r'),q=it.filter(x=>x.k!=='r'),big=q.filter(x=>x.k==='w'||x.k==='n'),rows=q.filter(x=>x.k!=='w'&&x.k!=='n');
+  return `<section id="${esc(s.id)}"><h2>${esc(nm(s.t))}</h2>${s.s?`<p class="s">${esc(nm(s.s))}</p>`:''}
+  ${r.length?`<div class="card rem">${r.map(x=>`<details ${x.c?'':'open'}><summary>${esc(nm(x.t))}</summary><ul>${(x.o||[]).map(l=>`<li>${esc(nm(l))}</li>`).join('')}</ul></details>`).join('')}</div>`:''}
+  ${rows.length?`<div class="card ${s.l==='ab'?'ab':s.l==='kp'?'kp':''}">${rows.map(x=>cnRow(s,x)).join('')}</div>`:''}
+  ${big.map(x=>x.k==='w'?cnWave(s,x):`<div class="card cfree"><textarea id="cn-${x.id}" data-path="consult.a.${x.id}" aria-label="${esc(nm(x.t))}">${esc(cnA(x.id))}</textarea></div>`).join('')}</section>`;
+}
+const cnKept=(s,x)=>cnGone(s,x)?'<span class="kept">No longer in your script. Kept here because you wrote an answer.</span>':'';
+const cnBox=x=>`<textarea id="cn-${x.id}" data-path="consult.a.${x.id}" rows="1" ${x.k==='y'?'placeholder="Comment"':''}>${esc(cnA(x.id))}</textarea>`;
+function cnRow(s,x){
+  const lab=`<label for="cn-${x.id}"><b>${esc(cnTitle(x))}</b>${x.q?`<span>${esc(nm(x.q))}</span>`:''}${cnKept(s,x)}</label>`;
+  let f;
+  if(x.id==='venue'){let i=S.c.vendors.findIndex(v=>v.r==='Venue');if(i<0){S.c.vendors.unshift({id:'v-Venue',r:'Venue',n:'',e:'',p:'',i:'',fixed:true,o:true});i=0}
+    f=`<div class="cv"><input id="cn-venue" data-path="vendors.${i}.n" value="${esc(S.c.vendors[i].n||'')}">${mapLink(S.c.vendors[i].n,S.c.loc,'cn-map')}</div>`}
+  else if(x.id==='pkg')f=`<div><textarea id="cn-pkg" data-path="consult.pkg" rows="1">${esc(S.c.consult.pkg||'')}</textarea></div>`;
+  else if(x.k==='y')f=`<div class="cyn"><div class="ynb" role="group" aria-label="${esc(cnTitle(x))}">${['Yes','No','TBD'].map(o=>`<button data-act="cnyn" data-q="${x.id}" data-o="${o}" aria-pressed="false">${o}</button>`).join('')}</div>${x.id==='planner'?`<textarea id="cn-planner" data-path="pln" rows="1" placeholder="Name and contact">${esc(S.c.pln||'')}</textarea>`:cnBox(x)}</div>`;
+  else f=`<div>${cnBox(x)}${x.k==='c'?`<div class="chips">${(x.o||[]).map(o=>`<button data-act="cnchip" data-q="${x.id}" data-o="${esc(o)}" aria-pressed="false">${esc(o)}</button>`).join('')}</div>`:''}</div>`;
+  return `<div class="q${x.k==='y'?' ynq':''}">${lab}${f}</div>`;
+}
+function cnWave(s,x){
+  const o=x.o||[],w=Math.min(S.cw||0,Math.max(0,o.length-1));
+  return `<div class="card wave" data-w="${x.id}"><div class="dots">${o.map((_,i)=>`<button data-act="cnstep" data-i="${i}" aria-current="${i===w}" aria-label="Step ${i+1}">${i+1}</button>`).join('')}</div><p class="say" aria-live="polite">${esc(nm(o[w]||''))}</p><div class="big"><label for="cn-${x.id}">${esc(nm(x.t))}${cnKept(s,x)}</label>${cnBox(x)}</div></div>`;
+}
+function cnRead(){
+  const sec=(t,rows)=>rows.length?`<section><h2>${t}</h2><div class="card rb"><dl>${rows.map(([l,v])=>`${l?`<dt>${esc(l)}</dt>`:''}<dd>${esc(v)}</dd>`).join('')}</dl></div></section>`:'';
+  const inq=String(S.c.consult.inq||'').trim(),w=cnA('words').trim();
+  const h=sec('Their inquiry message',inq?[['',inq]]:[])+sec('Their exact words',w?[['',w]]:[])+cnSecs().map(s=>sec(esc(nm(s.t)),cnItems(s).filter(x=>x.k!=='r'&&cnHas(x)).map(x=>[x.k==='n'?'':cnTitle(x),cnHas(x)]))).join('')
+    +(cnOld()?`<section><h2>Earlier notes</h2><div class="card rb"><div class="call" style="border:0;padding:0;min-height:0">${S.c.consult.call}</div></div></section>`:'');
+  return h||'<p class="s" style="margin-top:26px">Nothing written down yet.</p>';
+}
+// The strip on top, the counts in the menu and the pressed buttons
+function cnCount(){
+  if(!$('facts')||!S.c)return;const c=S.c,all=cnPlan().flatMap(s=>s.i),by=id=>{const x=all.find(y=>y.id===id);return x?cnHas(x):''};
+  const row=(l,v)=>`<div><small>${l}</small>${v?esc(v):'<i>Ask</i>'}</div>`,d=c.date?daysTo(c.date):0;
+  $('facts').innerHTML=row('Wedding date',c.date?`${fmtShort(c.date)} · ${d>=0?`${d} days`:`${-d} days ago`}`:'')+row('Venue',by('venue'))+(all.some(x=>x.id==='guests'&&!x.off)?row('Guests',by('guests')):'')+row('Phone',c.ph)+row('Planner',by('planner'))+row(cnBooked()?'Package booked':'Package pitched',by('pkg'))+'<button data-act="cndetails">Edit details</button>';
+  cnSecs().forEach(s=>{const e=$('n-'+s.id);if(!e)return;const l=s.l==='ab'?[]:cnItems(s).filter(x=>x.k!=='r'&&x.k!=='n'),n=l.filter(cnHas).length;e.textContent=!l.length?'':l.length===1?(n?'Done':''):n+' of '+l.length;e.className=l.length&&n===l.length?'done':''});
+  document.querySelectorAll('[data-act=cnyn]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.q==='planner'?(c.pl===b.dataset.o||(b.dataset.o==='TBD'&&c.pl!=='Yes'&&c.pl!=='No')):cnA(b.dataset.q+'-c')===b.dataset.o));
+  document.querySelectorAll('[data-act=cnchip]').forEach(b=>b.setAttribute('aria-pressed',cnA(b.dataset.q).split(', ').includes(b.dataset.o)));
+}
+const cnTop=()=>{const f=$('facts');if(f)document.documentElement.style.setProperty('--cnt',(innerWidth<=760?document.querySelector('.cj').offsetHeight:f.offsetHeight)+'px')};
+let cnCur='';
+function cnSpy(){
+  if(!$('facts'))return;let cur='';document.querySelectorAll('.cj [data-go]').forEach(b=>{const s=$(b.dataset.go);if(s&&s.getBoundingClientRect().top<innerHeight*.35)cur=b.dataset.go});
+  document.querySelectorAll('.cj [data-go]').forEach(b=>{const on=b.dataset.go===cur;b.setAttribute('aria-current',on);if(on&&cur!==cnCur&&innerWidth<=760){const n=b.closest('nav');n.scrollTo({left:b.offsetLeft-40,behavior:'smooth'})}});cnCur=cur;
+}
+function cnClick(a,b){
+  const d=b.dataset,k=d.q;
+  if(a==='cnview'){S.cv=d.v;render();scrollTo(0,0);return}
+  if(a==='cngo'){if(S.cv==='read'){S.cv='call';render()}$(d.go)?.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'});return}
+  if(a==='cnyn'){if(k==='planner')commit('pl',d.o==='TBD'||S.c.pl===d.o?'Not sure yet':d.o);else commit('consult.a.'+k+'-c',cnA(k+'-c')===d.o?'':d.o);cnCount();return}
+  if(a==='cnchip'){let l=cnA(k).trim()?cnA(k).split(', '):[];l=l.includes(d.o)?l.filter(x=>x!==d.o):[...l,d.o];commit('consult.a.'+k,l.join(', '));const t=$('cn-'+k);t.value=cnA(k);grow1(t);cnCount();return}
+  if(a==='cnstep'){const w=b.closest('.wave'),x=cnPlan().flatMap(s=>s.i).find(y=>y.id===w.dataset.w);S.cw=+d.i;w.querySelector('.say').textContent=nm(x.o[S.cw]);w.querySelectorAll('.dots button').forEach((e,i)=>e.setAttribute('aria-current',i===S.cw));return}
+  if(a==='cnquick'){$('cside').classList.add('on');$('cn-words').focus();return}
+  if(a==='cnshut'){$('cside').classList.remove('on');return}
+  if(a==='cndetails'){const v=f=>esc(S.c[f]||''),i=(l,f,x='')=>`<label>${l}<input data-path="${f}" value="${v(f)}" ${x}></label>`;
+    openModal(`<h2>Names, date and contact</h2><p class="small" style="margin-top:8px">Saves as you type.</p><div class="fields" style="margin-top:12px"><div class="two">${i('Person 1 first name','p1')}${i('Person 1 last name','l1')}</div><div class="two">${i('Person 2 first name','p2')}${i('Person 2 last name','l2')}</div><div class="two">${i('Phone','ph','type="tel"')}${i('Email','em','type="email"')}</div><div class="two">${i('Wedding date','date','type="date"')}${i('Location','loc','placeholder="City, State"')}</div></div><div class="prow"><button class="pri" data-act="cndone">Done</button></div>`);return}
+  if(a==='cndone'){closeModal();const y=scrollY;render();scrollTo(0,y)}
 }
 // ---------- wedding day interview (Tom only) ----------
 function rInterview(){
-  return `<div class="card fields tomcard" id="interview" style="margin-top:14px"><h3>Wedding day interview</h3>
+  return `<div class="card fields tomcard" id="interview" style="margin-top:30px"><h3>Wedding day interview</h3>
   <p style="margin:0;color:var(--ink)">A five minute talk with Claude about how the day went, while it's fresh.</p>
   <ol class="ivsteps"><li><b>Before you drive,</b> tap the button. It copies the interview for ${esc(couple())} and opens Claude.</li><li>Paste it, send it, then start voice mode. Talk hands-free, and leave your phone alone until you're parked.</li><li><b>Once you're parked,</b> type "write it up". Copy what Claude writes and paste it below.</li></ol>
   <div><a class="btn pri" id="ivgo" data-act="interview" href="https://claude.ai/new" target="_blank" rel="noopener">Copy interview and open Claude</a></div><p class="small" id="ivmsg" role="status" style="margin:0">Claude gets their names, date, venue, timeline and vendor names. Nothing from your consult notes.</p>
@@ -467,19 +560,43 @@ function vExport(){
 // ---------- portal shell ----------
 const tabsFor=()=>TABS.filter(t=>t[0]!=='c'||TOM);
 function badge(k){return {h:'',q:qProg(S.q,S.c.ans)[2]+'%',s:S.c.shots.filter(x=>x.t.trim()).length,v:vFilled(),t:S.c.tl.mode==='planner'?'Planner':S.c.tl.mode?S.c.tl.rows.length:'Not started',f:S.c.files.length,n:TOM&&S.c.msgs?.some(qOpen)?S.c.msgs.filter(qOpen).length+' to answer':newAns()?'New answer':S.c.notes.length+(S.c.msgs||[]).length,c:'Only you'}[k]}
+// Photo permission, for Tom only. a = [website, social media, email, names]: 1 yes, 0 no, null not answered.
+const LT={y:'<path d="M5 10.5l3.4 3.4L15 7"/>',s:'<path d="M10 5v6.2M10 14.6v.1"/>',n:'<path d="M6 6l8 8M14 6l-8 8"/>',q:'<path d="M7.4 7.6a2.7 2.7 0 1 1 3.9 2.5c-.9.5-1.3.9-1.3 1.9M10 14.7v.1"/>'};
+const light=k=>`<svg class="lt ${k}" viewBox="0 0 20 20" aria-hidden="true">${LT[k]}</svg>`;
+const shLevel=a=>a[0]==null?'q':!(a[0]||a[1]||a[2])?'n':a.every(x=>x===1)?'y':'s';
+function shSay(a){
+  const k=shLevel(a);if(k==='y')return '';if(k==='q')return 'Not answered yet';if(k==='n')return "Don't share";
+  const p=['Website','social','email'].filter((_,i)=>a[i]).join(' and ');
+  return (a[0]&&a[1]&&a[2]?'OK to share':p[0].toUpperCase()+p.slice(1)+' only')+(a[3]===1?'':a[3]===0?', no names':', ask about names');
+}
+function sharePills(s){
+  const pill=(l,a)=>{const t=shSay(a);return `<span class="lp">${light(shLevel(a))}<span><b>${l}${t?':':''}</b>${t?' '+t:'<span class="vh">: OK to share, names too</span>'}</span></span>`};
+  if(!s||!(s.w||s.e))return '';
+  return `<div class="lts" title="Photo permission">${s.w&&s.e&&shLevel(s.w)===shLevel(s.e)&&shSay(s.w)===shSay(s.e)?pill('Engagement and Wedding',s.w):(s.e?pill('Engagement',s.e):'')+(s.w?pill('Wedding',s.w):'')}</div>`;
+}
+function shareBox(){
+  const s=S.c.share;if(!TOM||!s||!(s.w||s.e))return '';
+  const row=(l,a)=>a?`<tr><th scope="row">${l}</th>${a.map(v=>`<td><span>${light(v==null?'q':v?'y':'n')}${v==null?'No answer':v?'Yes':'No'}</span></td>`).join('')}</tr>`:'';
+  return `<div class="tomonly share" id="share"><span class="ony">Only you see this</span><table><thead><tr><th scope="col">Photo permission</th>${['Website','Social','Email','Names'].map(x=>`<th scope="col">${x}</th>`).join('')}</tr></thead><tbody>${row('Engagement',s.e)}${row('Wedding',s.w)}</tbody></table></div>`;
+}
 function rTab(){if(S.tab==='n')markSeen();return ({h:rH,q:rQ,s:rS,v:rV,t:rT,f:rF,n:rN,c:rConsult})[S.tab]()}
 // A plain stand-in until the couple adds their photo.
 const SIL=['data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 400 500%22 preserveAspectRatio=%22xMidYMax slice%22%3E%3Cdefs%3E%3ClinearGradient id=%22s%22 x1=%220%22 y1=%220%22 x2=%220%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%23b9b3a8%22/%3E%3Cstop offset=%221%22 stop-color=%22%23f0dcc4%22/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width=%22400%22 height=%22500%22 fill=%22url%28%23s%29%22/%3E%3Cg%3E%3Ccircle cx=%22292%22 cy=%22196%22 r=%2226%22 fill=%22%23fff%22 opacity=%22.55%22/%3E%3Cpath d=%22M0 310L62 250 96 272 168 168 196 204 214 192 282 282 330 252 400 304V500H0z%22 fill=%22%23a39e98%22/%3E%3Cpath d=%22M168 168l-30 44 18-8 10 14 14-12 12 10 4-12z%22 fill=%22%23fff%22 opacity=%22.6%22/%3E%3Cpath d=%22M0 352C60 322 110 342 160 326S290 304 400 346V500H0z%22 fill=%22%237d786f%22/%3E%3Cpath d=%22M0 402C90 366 190 372 400 408V500H0z%22 fill=%22%2356524a%22/%3E%3Cpath d=%22M0 462C120 428 260 432 400 466V500H0z%22 fill=%22%232b2925%22/%3E%3Cg fill=%22%232b2925%22%3E%3Ccircle cx=%22186%22 cy=%22345%22 r=%2210%22/%3E%3Cpath d=%22M174 360q12-7 24 0l3 40-4 48h-9l-2-40-3 40h-9l-3-48z%22/%3E%3Ccircle cx=%22217%22 cy=%22352%22 r=%229.500%22/%3E%3Cpath d=%22M206 367q11-7 22 0l3 37-4 44h-8l-2-36-3 36h-8l-3-44z%22/%3E%3Cpath d=%22M196 366l16 22-4 5-15-16z%22/%3E%3C/g%3E%3C/g%3E%3C/svg%3E',
 'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 400 500%22 preserveAspectRatio=%22xMidYMax slice%22%3E%3Cdefs%3E%3ClinearGradient id=%22s%22 x1=%220%22 y1=%220%22 x2=%220%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%23a9b0b3%22/%3E%3Cstop offset=%221%22 stop-color=%22%23e9e2d8%22/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width=%22400%22 height=%22500%22 fill=%22url%28%23s%29%22/%3E%3Cg transform=%22translate%28400 0%29 scale%28-1 1%29%22%3E%3Ccircle cx=%22292%22 cy=%22196%22 r=%2226%22 fill=%22%23fff%22 opacity=%22.55%22/%3E%3Cpath d=%22M0 310L62 250 96 272 168 168 196 204 214 192 282 282 330 252 400 304V500H0z%22 fill=%22%2398a0a1%22/%3E%3Cpath d=%22M168 168l-30 44 18-8 10 14 14-12 12 10 4-12z%22 fill=%22%23fff%22 opacity=%22.6%22/%3E%3Cpath d=%22M0 352C60 322 110 342 160 326S290 304 400 346V500H0z%22 fill=%22%23727a79%22/%3E%3Cpath d=%22M0 402C90 366 190 372 400 408V500H0z%22 fill=%22%234d5452%22/%3E%3Cpath d=%22M0 462C120 428 260 432 400 466V500H0z%22 fill=%22%23262a29%22/%3E%3Cg fill=%22%23262a29%22%3E%3Ccircle cx=%22186%22 cy=%22345%22 r=%2210%22/%3E%3Cpath d=%22M174 360q12-7 24 0l3 40-4 48h-9l-2-40-3 40h-9l-3-48z%22/%3E%3Ccircle cx=%22217%22 cy=%22352%22 r=%229.500%22/%3E%3Cpath d=%22M206 367q11-7 22 0l3 37-4 44h-8l-2-36-3 36h-8l-3-44z%22/%3E%3Cpath d=%22M196 366l16 22-4 5-15-16z%22/%3E%3C/g%3E%3C/g%3E%3C/svg%3E'];
+// The photo inside its frame. pos keeps the faces in view: the same spot and zoom work in every shape of frame.
+const posOf=c=>c&&c.photo?(c.misc&&c.misc.pos)||c.pos||null:null;
+const posCss=p=>p?`object-position:${p.x}% ${p.y}%;transform:scale(${p.z});transform-origin:${p.x}% ${p.y}%`:'';
+const pimg=(c,big)=>`<span class="crop"><img src="${pic(c,big)}" alt="" style="${posCss(posOf(c))}"></span>`;
 // big = the sharp copy for the header; cards use the small one
 const pic=(c,big)=>c&&c.photo?(big&&c.photoL)||c.photo:SIL[c&&c.id?c.id.charCodeAt(0)%2:0];
 function rPortal(){
   const c=S.c;
-  return `${TOM?`<div class="topbar"><div><button data-act="toover">&larr; Tom's Overview</button></div></div>`:''}<header class="band"><div class="hd"><button class="cphoto" data-act="photo" aria-label="Add or change the photo of ${esc(c.p1)} and ${esc(c.p2)}" title="Add or change the photo"><img src="${pic(c,1)}" alt=""><span class="plus" aria-hidden="true">+</span></button><div class="who"><h1>${esc(c.p1)} &amp; ${esc(c.p2)}</h1><p>${fmtLong(c.date)} · ${esc(c.loc)}</p><p class="sub">${c.date?`<span class="days">${daysTo(c.date)>=0?daysTo(c.date)+' days to go':(-daysTo(c.date))+' days since wedding'}</span> · `:''}<span id="saved">All changes saved</span></p></div><img class="mono" src="${MONO}" alt="MOT Photography"></div></header>
-  <div class="shell"><nav class="tabs" aria-label="Portal sections">${tabsFor().map(([k,l,sh])=>`<button data-tab="${k}" ${S.tab===k?'aria-current="page"':''}>${svg(k)}<span class="lg">${l}</span><span class="sh">${sh}</span><small id="b-${k}">${badge(k)}</small></button>`).join('')}</nav><main id="main">${rTab()}</main></div>`;
+  return `${TOM?`<div class="topbar"><div><button data-act="toover">&larr; Tom's Overview</button></div></div>`:''}<header class="band"><div class="hd"><button class="cphoto" data-act="photo" aria-label="Add or change the photo of ${esc(c.p1)} and ${esc(c.p2)}" title="Add or change the photo">${pimg(c,1)}<span class="plus" aria-hidden="true">+</span></button><div class="who"><h1>${esc(c.p1)} &amp; ${esc(c.p2)}</h1><p>${fmtLong(c.date)} · ${esc(c.loc)}</p><p class="sub">${c.date?`<span class="days">${daysTo(c.date)>=0?daysTo(c.date)+' days to go':(-daysTo(c.date))+' days since wedding'}</span> · `:''}<span id="saved">All changes saved</span></p></div><img class="mono" src="${MONO}" alt="MOT Photography"></div></header>
+  <div class="shell${S.tab==='c'?' cshell':''}">${S.tab==='c'?cnNav():''}<nav class="tabs" aria-label="Portal sections">${tabsFor().map(([k,l,sh])=>`<button data-tab="${k}" ${S.tab===k?'aria-current="page"':''}>${svg(k)}<span class="lg">${l}</span><span class="sh">${sh}</span><small id="b-${k}">${badge(k)}</small></button>`).join('')}</nav><main id="main">${rTab()}</main></div>`;
 }
-function grow(){document.querySelectorAll('li.shot textarea,#cn-inq,#cn-recap').forEach(t=>{t.style.height='auto';t.style.height=t.scrollHeight+2+'px'})}
-function redraw(){const m=$('main');if(S.view==='portal'&&m){m.innerHTML=rTab();updProg();grow();navSync()}else render()}
+function grow(){document.querySelectorAll('li.shot textarea,#cn-recap,.cn textarea').forEach(grow1);cnCount();cnTop();cnSpy()}
+function grow1(t){t.style.height='auto';t.style.height=t.scrollHeight+2+'px'}
+function redraw(){const m=$('main');if(S.view==='portal'&&m&&S.tab!=='c'){m.innerHTML=rTab();updProg();grow();navSync()}else render()}
 function updProg(){
   if(S.view!=='portal'||!S.c)return;
   tabsFor().forEach(([k])=>{const b=$('b-'+k);if(b)b.textContent=badge(k)});
@@ -491,6 +608,34 @@ function photoModal(first){
   openModal(`<h2>${first?'Add a photo of the two of you':'Your photo'}</h2><p style="margin-top:10px">${first?"I'd love a photo of the two of you. It shows at the top of your portal.":'Choose a photo from your phone or computer. It replaces the one there now.'}</p><p>Please pick a close-up of your faces.</p>
   <div class="prow"><label class="btn pri" for="photoin">Choose a photo</label><input type="file" id="photoin" accept="image/*" class="vh">${first?'<button data-act="mclose">Will do later</button>':''}</div><p class="small" id="pmsg"></p>`);
 }
+// Where the faces sit. Drag any of the frames, or use the arrow keys. It saves by itself.
+const POS0={x:50,y:28,z:1};let posNow=null,posT=null;
+function placeModal(fresh){
+  const c=S.c;posNow={...POS0,...(posOf(c)||{})};
+  const fr=(k,l,x='')=>`<figure class="pfw pfw-${k}"><div class="pf pf-${k}" tabindex="0" role="group" aria-label="${l}. Drag the photo, or use the arrow keys to move it."><img src="${pic(c,1)}" alt="" draggable="false">${x}</div><figcaption>${l}</figcaption></figure>`;
+  openModal(`<h2>${fresh?'Now place your photo':'Your photo'}</h2><p style="margin-top:10px">Drag the photo until ${TOM?'both faces show':'both of your faces show'} well in every frame. Moving one moves them all.</p>
+  <div class="pfs">${fr('d','On a computer')}${fr('m','On a phone',`<span class="pfn">${esc(c.p1)} &amp; ${esc(c.p2)}</span>`)}${TOM?fr('c','On your cards'):''}</div>
+  <label class="pz" for="pzoom"><span>Zoom</span><input type="range" id="pzoom" min="1" max="2.5" step="0.05" value="${posNow.z}"></label>
+  <p class="small" id="pmsg" role="status">It saves as you move it. If the photo won't move, zoom in a little first.</p>
+  <div class="prow"><button class="pri" data-act="posdone">Done</button><button data-act="posreset">Start over</button><label class="btn" for="photoin">Choose a different photo</label><input type="file" id="photoin" accept="image/*" class="vh"></div>`);
+  posDraw();
+}
+function posDraw(){document.querySelectorAll('.pf img').forEach(i=>i.style.cssText=posCss(posNow))}
+// How far the photo can slide inside this frame, in pixels
+function posRoom(f){const i=f.querySelector('img'),W=f.clientWidth,H=f.clientHeight;if(!i.naturalWidth)return[0,0];const s=Math.max(W/i.naturalWidth,H/i.naturalHeight)*posNow.z;return[i.naturalWidth*s-W,i.naturalHeight*s-H]}
+function posMove(f,dx,dy){const[rx,ry]=posRoom(f),c=v=>Math.min(100,Math.max(0,v));if(rx>1)posNow.x=c(posNow.x-dx/rx*100);if(ry>1)posNow.y=c(posNow.y-dy/ry*100);posDraw();posSave()}
+function posSave(){
+  const c=S.c,p={x:Math.round(posNow.x*100)/100,y:Math.round(posNow.y*100)/100,z:posNow.z};
+  c.misc.pos=p;(c.base.misc=c.base.misc||{}).pos=snap(p);
+  const h=document.querySelector('.cphoto img');if(h)h.style.cssText=posCss(p);
+  clearTimeout(posT);const go=async()=>{posT=null;const say=t=>{const m=$('pmsg');if(m)m.textContent=t};try{saved(c,await M.api('photoPos',{id:c.id,pos:p}));say('Saved.')}catch(e){say("That didn't save yet. Trying again...");if(!posT)posT=setTimeout(go,4000)}};
+  posT=setTimeout(go,600);
+}
+let posDrag=null;
+document.addEventListener('pointerdown',e=>{const f=e.target.closest?.('.pf');if(!f||e.button)return;posDrag={f,x:e.clientX,y:e.clientY};f.setPointerCapture(e.pointerId);f.classList.add('on')});
+document.addEventListener('pointermove',e=>{if(!posDrag)return;posMove(posDrag.f,e.clientX-posDrag.x,e.clientY-posDrag.y);posDrag.x=e.clientX;posDrag.y=e.clientY});
+for(const t of ['pointerup','pointercancel'])document.addEventListener(t,()=>{posDrag?.f.classList.remove('on');posDrag=null});
+document.addEventListener('keydown',e=>{const f=e.target.closest?.('.pf'),d={ArrowLeft:[-12,0],ArrowRight:[12,0],ArrowUp:[0,-12],ArrowDown:[0,12]}[e.key];if(f&&d){e.preventDefault();posMove(f,...d)}});
 // Makes two copies of their photo: small for the cards, large for the header.
 async function shrink(file){
   const url=URL.createObjectURL(file);
@@ -508,7 +653,7 @@ async function setPhoto(f){
   if(!f)return;const c=S.c,m=$('pmsg'),say=t=>{if(m)m.textContent=t};say('Getting your photo ready...');
   let p;try{p=await shrink(f)}catch(e){say("That photo didn't work. Try a JPG or PNG photo.");return}
   say('Saving your photo...');
-  try{const r=await M.api('photo',{id:c.id,s:p.s,l:p.l});c.photo=p.s;c.photoL=p.l;saved(c,r);closeModal();const im=document.querySelector('.cphoto img');if(im)im.src=p.l}
+  try{const r=await M.api('photo',{id:c.id,s:p.s,l:p.l});c.photo=p.s;c.photoL=p.l;delete c.misc.pos;if(c.base.misc)delete c.base.misc.pos;saved(c,r);const im=document.querySelector('.cphoto img');if(im){im.src=p.l;im.style.cssText=''}placeModal(true)}
   catch(e){say("Your photo didn't save. Check your connection and try again.")}
 }
 
@@ -518,11 +663,11 @@ const MT=[['couples','Couples'],['bw','Wedding Qs'],['be','Engagement Qs'],['tpl
 function rOverview(){
   const lc=S.mtab==='couples'&&S.mn!=null&&S.c?S.c:null;
   if(lc){const d=inqDays({inqAt:lc.misc&&lc.misc.inqAt,retAt:lc.misc&&lc.misc.retAt});
-    return `<div class="topbar"><div><button data-act="back">&larr; Tom's Overview</button></div></div><header class="band"><div class="hd"><button class="cphoto" data-act="photo" aria-label="Add or change the photo of ${esc(lc.p1)} and ${esc(lc.p2)}" title="Add or change the photo"><img src="${pic(lc,1)}" alt=""><span class="plus" aria-hidden="true">+</span></button><div class="who"><h1>${esc(full(lc))}</h1><p>${[lc.date?fmtLong(lc.date):'Date not set',esc(lc.loc||'Location not set')].join(' · ')}</p><p class="sub">${d!=null?`<span class="inqhd"><b>${d}</b> ${d===1?'day':'days'} since inquiry</span>`:''}<span id="saved">All changes saved</span></p></div><img class="mono" src="${MONO}" alt="MOT Photography"></div></header>
-  <div class="mtop">${rConsult()}</div>`}
+    return `<div class="topbar"><div><button data-act="back">&larr; Tom's Overview</button></div></div><header class="band"><div class="hd"><button class="cphoto" data-act="photo" aria-label="Add or change the photo of ${esc(lc.p1)} and ${esc(lc.p2)}" title="Add or change the photo">${pimg(lc,1)}<span class="plus" aria-hidden="true">+</span></button><div class="who"><h1>${esc(full(lc))}</h1><p>${[lc.date?fmtLong(lc.date):'Date not set',esc(lc.loc||'Location not set')].join(' · ')}</p><p class="sub">${d!=null?`<span class="inqhd"><b>${d}</b> ${d===1?'day':'days'} since inquiry</span>`:''}<span id="saved">All changes saved</span></p></div><img class="mono" src="${MONO}" alt="MOT Photography"></div></header>
+  <div class="shell cshell">${cnNav()}<main id="main">${rConsult()}</main></div>`}
   return `<header class="band"><div class="hd"><div class="who"><h1>Tom's Overview</h1><p>Only you can open this page, signed in as your work Google account.</p></div><img class="mono" src="${MONO}" alt="MOT Photography"></div></header>
   <div class="mtop"><div class="mbar"><div class="seg">${MT.map(([k,l])=>`<button data-act="mtab" data-m="${k}" aria-pressed="${S.mtab===k}">${l}</button>`).join('')}</div>
-  ${S.mtab==='couples'&&S.mn==null?`<div class="nl"><button class="pri" data-act="newlead">New lead</button><p class="small">Starts a file for a new inquiry: their details plus a fresh copy of your consult script. No portal link or Drive folder until you mark them Booked.</p></div>`:''}</div>
+  ${S.mtab==='couples'&&S.mn==null?`<div class="nl"><button class="pri" data-act="newlead">New lead</button><p class="small">Starts a file for a new inquiry: their details plus your consult script. No portal link or Drive folder until you mark them Booked.</p></div>`:''}</div>
   ${S.mtab==='couples'?rCouples():S.mtab==='bw'?rBank('w'):S.mtab==='be'?rBank('e'):S.mtab==='tpl'?rTpl():rSet()}</div>`;
 }
 // Archived couples sort by wedding date. No date goes last.
@@ -550,29 +695,29 @@ function inqDays(c){const a=c.inqAt?new Date(c.inqAt):null;if(!a||isNaN(a))retur
 const dayPill=(c,stop)=>{const d=inqDays(c);return d==null?'':`<div class="inqd${stop?' stopped':''}" title="${stop?'Stopped counting when retired':'Days since the inquiry came in'}"><b>${d}</b><span>${d===1?'day':'days'} since inquiry</span></div>`};
 const longDay=t=>{const d=t?new Date(t):null;return d&&!isNaN(d)?d.toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}):''};
 // Days till, or since, the wedding. Called off before the day: nothing to count.
-function wedDays(c){if(!c.date)return 'Days till wedding: TBD';const d=daysTo(c.date),n=Math.abs(d),w=n===1?'day':'days';
-  return d===0?'Wedding day is today':d<0?`${n} ${w} since wedding`:isDone(c)?'':`${n} ${w} till wedding`}
+function wedDays(c){const d=daysTo(c.date),n=Math.abs(d),w=n===1?'day':'days';
+  return d===0?'wedding day is today':d<0?`${n} ${w} since wedding`:isDone(c)?'':`${n} ${w} till wedding`}
 // Opens Apple Maps with directions to the venue.
 const mapUrl=(v,loc)=>'https://maps.apple.com/?daddr='+encodeURIComponent([v,loc].map(x=>String(x||'').trim()).filter(Boolean).join(', '))+'&dirflg=d';
 const hasVenue=v=>!!String(v||'').trim()&&!/^tbd$/i.test(String(v).trim());
 const mapLink=(v,loc,id)=>`<a class="map"${id?` id="${id}"`:''} target="_blank" rel="noopener" href="${esc(mapUrl(v,loc))}"${hasVenue(v)?'':' hidden'} title="Directions in Apple Maps">${svg('pin')}${id?'Directions in Apple Maps':esc(v)}</a>`;
 function card(c){const id=esc(c.id),go=c.stage==='lead'?'notes':'open';
-  const plain=c.stage==='lead',inq=plain||(isDone(c)&&isLost(c)),or=(l,v)=>v?esc(v):l+': TBD',wd=wedDays(c);
+  const plain=c.stage==='lead',inq=plain||(isDone(c)&&isLost(c)),or=(l,v)=>v?esc(v):l+': TBD',wd=!inq&&c.date?wedDays(c):'';
   // One fact per row, always in the same order.
-  const rows=`<p>${c.date?fmtShort(c.date):'Date: TBD'}</p>${inq?dayPill(c,!plain)||'<p>Days since inquiry: TBD</p>':wd?`<p>${wd}</p>`:''}<p>${or('Location',c.loc)}</p><p>${hasVenue(c.venue)?mapLink(c.venue,c.loc):'Venue: TBD'}</p><p class="pkg">Package: ${esc(c.pkg)||'TBD'}</p>`;
-  const head=()=>`<div class="cid">${plain?`<span class="cpic"><img src="${pic(c)}" alt=""></span>`:`<button class="cpic" data-act="${go}" data-id="${id}" aria-label="Open ${esc(c.p1)} and ${esc(c.p2)}"><img src="${pic(c)}" alt=""></button>`}<div><h3>${plain?`<span class="namelink">${esc(full(c))}</span>`:`<button class="namelink" data-act="${go}" data-id="${id}">${esc(full(c))}</button>`}</h3>${(c.asks||[]).length?`<button class="askpill" data-act="open" data-id="${id}" data-go="n">${c.asks.length} question${c.asks.length===1?'':'s'} to answer</button>`:''}${rows}`;
-  if(c.stage==='lead')return `<article class="card cpl leadc" data-act="notes" data-id="${id}">${head()}<p class="last">Inquiry: ${esc(longDay(c.inqAt)||c.got)||'TBD'}</p></div></div>
+  const rows=`<p>${c.date?fmtShort(c.date):'Date: TBD'}${wd?` (${wd})`:''}</p>${inq?dayPill(c,!plain)||'<p>Days since inquiry: TBD</p>':''}<p>${or('Location',c.loc)}</p><p>${hasVenue(c.venue)?mapLink(c.venue,c.loc):'Venue: TBD'}</p><p class="pkg">Package: ${esc(c.pkg)||'TBD'}</p>`;
+  const head=()=>`<div class="cid">${plain?`<span class="cpic">${pimg(c)}</span>`:`<button class="cpic" data-act="${go}" data-id="${id}" aria-label="Open ${esc(c.p1)} and ${esc(c.p2)}">${pimg(c)}</button>`}<div><div class="nrow"><h3>${plain?`<span class="namelink">${esc(full(c))}</span>`:`<button class="namelink" data-act="${go}" data-id="${id}">${esc(full(c))}</button>`}</h3>${plain||isLost(c)?'':sharePills(c.share)}</div>${(c.asks||[]).length?`<button class="askpill" data-act="open" data-id="${id}" data-go="n">${c.asks.length} question${c.asks.length===1?'':'s'} to answer</button>`:''}<div class="dets">${rows}`;
+  if(c.stage==='lead')return `<article class="card cpl leadc" data-act="notes" data-id="${id}">${head()}<p class="last">Inquiry: ${esc(longDay(c.inqAt)||c.got)||'TBD'}</p></div></div></div>
   <div class="inq">${esc(c.inq)||'No inquiry message saved.'}</div>
   <div class="cact"><button class="pri" data-act="notes" data-id="${id}">Consult notes</button><button data-act="book" data-id="${id}">Booked</button><button data-act="retire" data-id="${id}">Didn't book</button></div></article>`;
-  if(c.stage==='retired')return `<article class="card cpl retc">${head()}<p class="last">${esc(c.why||'')}${c.retAt?'<br>Retired '+longDay(c.retAt):''}</p></div></div><div></div>
+  if(c.stage==='retired')return `<article class="card cpl retc">${head()}<p class="last">${esc(c.why||'')}${c.retAt?'<br>Retired '+longDay(c.retAt):''}</p></div></div></div><div></div>
   <div class="cact"><button data-act="notes" data-id="${id}">Consult notes</button><button data-act="unretire" data-id="${id}">Bring back</button><button data-act="archive" data-id="${id}">Archive</button></div></article>`;
   if(c.stage==='archived'){const wipe=new Date(new Date(c.arcAt).getTime()+30*864e5);
-    return `<article class="card cpl retc">${head()}<p class="last">${esc(c.why||'')}<br>Archived ${longDay(c.arcAt)}${c.wiped?'':`<br>Old backups delete ${longDay(wipe)}`}</p></div></div><div></div>
+    return `<article class="card cpl retc">${head()}<p class="last">${esc(c.why||'')}<br>Archived ${longDay(c.arcAt)}${c.wiped?'':`<br>Old backups delete ${longDay(wipe)}`}</p></div></div></div><div></div>
   <div class="cact"><button class="pri" data-act="open" data-id="${id}">Open portal</button><button data-act="notes" data-id="${id}">Consult notes</button><button data-act="reinstate" data-id="${id}">Reinstate</button></div></article>`}
   const m=c.prog,mt=(l,val,p,tab,qs)=>`<button class="m" data-act="open" data-id="${id}" data-go="${tab}"${qs?` data-qs="${qs}"`:''} aria-label="Open ${esc(c.p1)} and ${esc(c.p2)}: ${l}, ${esc(val)}"><span class="ml">${l}</span><span class="bar"><i style="width:${p}%"></i></span><b>${esc(val)}</b></button>`;
   const since=c.date?-daysTo(c.date):-1,talk=since>=0&&since<=30&&!c.recap; // from the wedding day until the interview is saved
-  return `<article class="card cpl">${head()}<p class="last">Last changed: ${longDay(c.u)||'TBD'}</p></div></div>
-  <div class="meters">${mt('Wedding Qs',m.q+'%',m.q,'q','w')}${m.e!=null?mt('Engagement Qs',m.e+'%',m.e,'q','e'):`<button class="m off" data-act="open" data-id="${id}" data-go="q" aria-label="Open ${esc(c.p1)} and ${esc(c.p2)}: Engagement Qs, inactive"><span class="ml">Engagement Qs</span><b>Inactive</b></button>`}${mt('Portraits',`${m.s} group${m.s===1?'':'s'}`,m.s?100:0,'s')}${mt('Vendors',`${m.v} vendor${m.v===1?'':'s'}`,Math.min(100,m.v*20),'v')}${mt('Timeline',m.t,m.t==='Not started'?0:100,'t')}${mt('Files',`${m.f} file${m.f===1?'':'s'}`,m.f?100:0,'f')}</div>
+  return `<article class="card cpl clic">${head()}<p class="last">Last changed: ${longDay(c.u)||'TBD'}</p></div></div></div>
+  <div class="meters">${m.e!=null?mt('Engagement Qs',m.e+'%',m.e,'q','e'):`<button class="m off" data-act="open" data-id="${id}" data-go="q" aria-label="Open ${esc(c.p1)} and ${esc(c.p2)}: Engagement Qs, inactive"><span class="ml">Engagement Qs</span><span class="bar" style="visibility:hidden"></span><b>Inactive</b></button>`}${mt('Wedding Qs',m.q+'%',m.q,'q','w')}${mt('Portraits',`${m.s} group${m.s===1?'':'s'}`,m.s?100:0,'s')}${mt('Vendors',`${m.v} vendor${m.v===1?'':'s'}`,Math.min(100,m.v*20),'v')}${mt('Timeline',m.t,m.t==='Not started'?0:100,'t')}${mt('Files',`${m.f} file${m.f===1?'':'s'}`,m.f?100:0,'f')}</div>
   <div class="cact">${talk?`<button class="pri talk" data-act="open" data-id="${id}" data-go="c" data-to="interview">Day interview</button>`:''}<button class="${talk?'':'pri'}" data-act="open" data-id="${id}">Open portal</button><button data-act="open" data-id="${id}" data-go="c">Consult notes</button><button data-act="copy" data-id="${id}">Copy link</button><button data-act="retire" data-id="${id}">Retire</button></div></article>`;
 }
 function rBank(b){
@@ -584,11 +729,25 @@ function rBank(b){
   <label for="nq-t" style="color:var(--ink)">Question</label><input id="nq-t" placeholder="Like: Will {P1} and {P2} have a sparkler exit?">
   <div class="two"><label style="color:var(--ink)">Answer type<select id="nq-k" style="margin-top:6px"><option value="t">Short answer</option><option value="l">Long answer</option><option value="s">Pick one</option><option value="m">Check all that apply</option></select></label><label style="color:var(--ink)">Where it goes<select id="nq-a" style="margin-top:6px">${opts}</select></label></div>
   <label for="nq-o" style="color:var(--ink)">Choices, one per line (for Pick one and Check all)</label><textarea id="nq-o" rows="3"></textarea>
-  <div><button class="pri" data-act="addq" data-b="${b}">Add to every ${name} questionnaire</button></div><div id="nq-msg"></div></div>
+  <div><button class="pri" data-act="addq" data-b="${b}">Add to every ${name} questionnaire</button></div><div id="nq-msg"></div>
+  <div class="addsec"><h3>Add a section</h3><p class="small" style="margin:0">A new title with its own group of questions. Couples see it once you add a question to it.</p>
+  <div class="two"><label style="color:var(--ink)">Section title<input id="ns-t" maxlength="200" placeholder="Like: Your rehearsal dinner" style="margin-top:6px"></label><label style="color:var(--ink)">Where it goes<select id="ns-a" style="margin-top:6px"><option value="">At the very end</option>${list.filter(q=>q.k==='h').map(q=>`<option value="${esc(q.id)}">Before: ${short(q.t)}</option>`).join('')}</select></label></div>
+  <div><button class="pri" data-act="addsec" data-b="${b}">Add this section</button></div><div id="ns-msg"></div></div></div>
+  <p class="small"><b>Edit</b> changes the words of a question, note or section title for every couple. Answers they already gave stay with it.</p>
   <p class="small">Drag a row, or use the arrows, to move it. The new order shows up in every couple's ${name} questionnaire. The &times; removes a question or note: couples who already answered it keep it, with their answer. Everyone else stops seeing it.</p>
   <ol class="bank" data-b="${b}">${list.map((q,i)=>{const num=isQ(q)?++n:'',cls=q.k==='h'?'bh':isQ(q)?'':'bi';
     const txt=q.k==='h'?tok(q.t):isQ(q)?tok(q.t.replace(/\s*\*$/,'')):'Note: '+tok(q.t.length>140?q.t.slice(0,140)+'...':q.t);
-    return `<li class="bq ${cls} ${q.id===S.newQ?'new':''}" draggable="true" data-i="${i}"><span class="grip" aria-hidden="true">&#8942;&#8942;</span><b>${num}</b><span class="bt">${txt}</span><span class="mv"><button data-act="bup" data-b="${b}" data-i="${i}" aria-label="Move up" ${i?'':'disabled'}>&#8593;</button><button data-act="bdown" data-b="${b}" data-i="${i}" aria-label="Move down" ${i<list.length-1?'':'disabled'}>&#8595;</button>${q.k==='h'?'<span class="nox"></span>':`<button data-act="brm" data-b="${b}" data-i="${i}" aria-label="Remove">&times;</button>`}</span></li>`}).join('')}</ol>`;
+    return `<li class="bq ${cls} ${q.id===S.newQ?'new':''}" draggable="true" data-i="${i}"><span class="grip" aria-hidden="true">&#8942;&#8942;</span><b>${num}</b><span class="bt">${txt}</span><span class="mv"><button class="bed" data-act="bedit" data-b="${b}" data-i="${i}" aria-label="Edit ${short(q.t)}">Edit</button><button data-act="bup" data-b="${b}" data-i="${i}" aria-label="Move up" ${i?'':'disabled'}>&#8593;</button><button data-act="bdown" data-b="${b}" data-i="${i}" aria-label="Move down" ${i<list.length-1?'':'disabled'}>&#8595;</button>${q.k==='h'&&(!i||(list[i+1]&&list[i+1].k!=='h'))?'<span class="nox"></span>':`<button data-act="brm" data-b="${b}" data-i="${i}" aria-label="Remove">&times;</button>`}</span></li>`}).join('')}</ol>`;
+}
+const bankName=q=>q.k==='h'?'section title':isQ(q)?'question':'note';
+function editBank(b,i){
+  const q=(b==='e'?S.eq:S.q)[i],req=isQ(q)&&/\s\*$/.test(q.t),n=bankName(q);
+  openModal(`<h2>Edit this ${n}</h2><p style="margin-top:10px">It changes for every couple. Any answers they already gave stay with it.</p>
+  <label for="eq-t" class="vh">New words</label><textarea id="eq-t" rows="${q.k==='i'?9:3}">${esc(isQ(q)?q.t.replace(/\s*\*$/,''):q.t)}</textarea>
+  ${isQ(q)?`<label class="opt" style="margin-top:12px"><input type="checkbox" id="eq-r" ${req?'checked':''}><span>Show "Required" next to it</span></label>`:''}
+  <p class="small" style="margin-top:12px">To use their first names, type <b>{P1}</b> or <b>{P2}</b>, with the curly brackets.</p>
+  <div class="prow"><button class="pri" data-act="dobedit" data-b="${b}" data-qid="${esc(q.id)}">Save</button><button data-act="mclose">Cancel</button></div><p class="small" id="eq-msg" role="status"></p>`);
+  const t=$('eq-t');t.focus();t.setSelectionRange(t.value.length,t.value.length);
 }
 async function moveBank(b,from,to){
   const list=b==='e'?S.eq:S.q;if(to<0||to>=list.length||from===to)return;
@@ -596,16 +755,61 @@ async function moveBank(b,from,to){
   try{const r=await M.api('moveQ',{b,ids:list.map(q=>q.id)});if(b==='e')S.eq=r.q;else S.q=r.q}
   catch(e){alertBox("That move didn't save. Refresh the page and try again.")}
 }
+// ---------- Consult script: edit the sections and questions every card draws from ----------
+const PKIND={a:'Answer box',y:'Yes, No or TBD, plus a comment',c:'Choices to tap, plus a box',r:'Reminder to read',w:'Script, one step at a time',n:'Big notes box'};
+const PFIX=['venue','planner','pkg','free'];
+const ptok=s=>esc(s).split(P1).join('<em>Person 1</em>').split(P2).join('<em>Person 2</em>');
 function rTpl(){
-  return `<div class="tabhead"><h2>Consult script</h2><p>This is the script copied into the Consult notes of every new lead. Changing it here never changes notes you've already started.</p></div>
-  <div class="card fields"><div class="vrow" style="justify-content:space-between;flex-wrap:wrap"><h3>Master script</h3><span class="small" id="tsaved">Saves as you type</span></div>
-  <div id="tpl" class="call" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Master consult script" data-tpl="1">${S.set.consultTpl||''}</div><div><button class="pri" data-act="savetpl">Save</button></div></div>`;
+  const p=S.set.plan.s,live=p.filter(s=>!s.off),gone=p.flatMap(s=>s.off?[[s.id,'',nm(s.t,'Person 1','Person 2'),'Section']]:s.i.filter(x=>x.off).map(x=>[s.id,x.id,nm(x.t,'Person 1','Person 2'),nm(s.t,'Person 1','Person 2')]));
+  const mv=(s,x,first,last,fix,name)=>{const d=`data-s="${s.id}" data-x="${x?x.id:''}"`;return `<span class="mv">${x&&x.k==='n'?'':`<button class="bed" data-act="pl-edit" ${d} aria-label="Edit ${name}">Edit</button>`}<button data-act="pl-up" ${d} aria-label="Move ${name} up" ${first?'disabled':''}>&#8593;</button><button data-act="pl-down" ${d} aria-label="Move ${name} down" ${last?'disabled':''}>&#8595;</button>${fix?'<span class="nox"></span>':`<button data-act="pl-del" ${d} aria-label="Remove ${name}">&times;</button>`}</span>`};
+  return `<div class="tabhead"><h2>Consult script</h2><p>These are the sections on every card's Consult notes. A change here shows on every lead and client card. Answers you already typed always stay.</p></div>
+  <p class="small">To use their first names, type <b>{P1}</b> or <b>{P2}</b>, with the curly brackets. Venue, planner, package and Other Notes connect to the rest of the card, so you can reword or move them but not remove them.</p>
+  ${live.map((s,i)=>{const it=s.i.filter(x=>!x.off);return `<div class="card plan" id="pl-${s.id}"><div class="ph"><h3>${ptok(s.t)}</h3>${mv(s,null,!i,i===live.length-1,s.i.some(x=>PFIX.includes(x.id)),esc(s.t))}</div>${s.s?`<p class="small">${ptok(s.s)}</p>`:''}
+  <ol class="bank">${it.map((x,j)=>`<li class="bq"><span class="bt">${ptok(x.t)}<small>${PKIND[x.k]}${x.q?': '+ptok(x.q):x.o&&x.k!=='w'?': '+esc(x.o.join(' / ').slice(0,160)):x.k==='w'?`: ${x.o.length} steps`:''}</small></span>${mv(s,x,!j,j===it.length-1,PFIX.includes(x.id),esc(x.t))}</li>`).join('')}</ol>
+  <button data-act="pl-add" data-s="${s.id}">Add to this section</button></div>`}).join('')}
+  <div class="prow"><button class="pri" data-act="pl-newsec">Add a section</button></div>
+  ${gone.length?`<div class="card plan"><h3>Removed</h3><p class="small">Cards with an answer still show it. You can bring any of these back.</p><ol class="bank">${gone.map(([s,x,t,w])=>`<li class="bq"><span class="bt">${esc(t)}<small>${esc(w)}</small></span><span class="mv"><button class="bed" data-act="pl-back" data-s="${s}" data-x="${x}">Bring back</button></span></li>`).join('')}</ol></div>`:''}
+  ${S.set.consultTpl?`<details class="card oldtpl"><summary>Your old script, for reference</summary><div class="call" style="margin-top:12px">${S.set.consultTpl}</div></details>`:''}`;
 }
-let tplT=null;
-function saveTpl(now){
-  clearTimeout(tplT);tplT=null;
-  const go=async()=>{const st=$('tsaved');try{await M.api('setSetting',{key:'consultTpl',val:S.set.consultTpl});if(st){st.textContent='Saved';st.classList.remove('err')}}catch(e){if(st){st.textContent='Not saved yet. Click Save to try again.';st.classList.add('err')}}};
-  if(now)return go();if($('tsaved'))$('tsaved').textContent='Saving...';tplT=setTimeout(()=>{tplT=null;go()},900);
+async function savePlan(change){
+  const s=snap(S.set.plan.s);change(s);
+  const r=await M.api('savePlan',{v:S.set.plan.v,plan:s});S.set.plan=r.plan;const y=scrollY;render();scrollTo(0,y);
+  if(r.err){alertBox('This script was changed on another device. You now have the newest version, so please make that change again.');return false}return true;
+}
+const pstep=v=>`<li><textarea rows="3" aria-label="Step">${esc(v)}</textarea><div><button class="link" data-act="pl-stepadd">Add a step below</button><button class="link" data-act="pl-stepdel">Remove this step</button></div></li>`;
+function planForm(sid,x,isNew){
+  const f=(id,l,v,rows)=>`<label for="${id}" style="display:block;margin-top:14px;color:var(--ink)">${l}</label>${rows?`<textarea id="${id}" rows="${rows}" style="margin-top:6px">${esc(v||'')}</textarea>`:`<input id="${id}" value="${esc(v||'')}" maxlength="300" style="margin-top:6px">`}`;
+  openModal(`<h2>${isNew?'Add to this section':'Edit'}</h2><p style="margin-top:10px">It changes on every card.${isNew?'':' Answers you already typed stay with it.'}</p>
+  ${isNew?`<label for="pf-k" style="display:block;color:var(--ink)">What kind?</label><select id="pf-k" style="margin-top:6px">${['a','y','c','r'].map(k=>`<option value="${k}">${PKIND[k]}</option>`).join('')}</select>`:`<input type="hidden" id="pf-k" value="${x.k}">`}
+  ${f('pf-t','Short name',x.t)}<div id="pf-qw">${f('pf-q','What you ask out loud (you can leave this blank)',x.q,3)}</div><div id="pf-ow">${f('pf-o',x.k==='r'?'Lines, one per line':'Choices or lines, one per line',(x.o||[]).join('\n'),7)}</div>
+  ${x.k==='w'?`<p style="margin:16px 0 6px;color:var(--ink)">The steps</p><ol class="psteps">${(x.o||[]).map(pstep).join('')}</ol>`:''}
+  <div class="prow"><button class="pri" data-act="pl-save" data-s="${sid}" data-x="${isNew?'':x.id}">Save</button><button data-act="mclose">Cancel</button></div><p class="small" id="pf-msg" role="status"></p>`);
+  planShow();$('pf-t').focus();
+}
+function planShow(){const k=$('pf-k').value;$('pf-qw').hidden=k==='r'||k==='w';$('pf-ow').hidden=k!=='r'&&k!=='c'}
+document.addEventListener('change',e=>{if(e.target.id==='pf-k')planShow()});
+function planSecForm(s){
+  openModal(`<h2>${s?'Edit this section':'Add a section'}</h2><p style="margin-top:10px">It changes on every card.${s?'':" It goes at the end. Use the arrows to move it, then add what goes in it."}</p><label for="pf-t" style="display:block;color:var(--ink)">Section title</label><input id="pf-t" maxlength="200" value="${esc(s?.t||'')}" style="margin-top:6px"><label for="pf-s" style="display:block;margin-top:14px;color:var(--ink)">Small note under the title (you can leave this blank)</label><input id="pf-s" maxlength="500" value="${esc(s?.s||'')}" style="margin-top:6px"><div class="prow"><button class="pri" data-act="pl-savesec" data-s="${s?s.id:''}">Save</button><button data-act="mclose">Cancel</button></div><p class="small" id="pf-msg" role="status"></p>`);$('pf-t').focus();
+}
+async function planClick(op,b){
+  const sid=b.dataset.s,xid=b.dataset.x,find=p=>{const s=p.find(y=>y.id===sid);return[s,xid&&s?s.i.find(y=>y.id===xid):null]},[sec,it]=find(S.set.plan.s),need=(id,m)=>{$('pf-msg').textContent=m;$(id).focus()};
+  const put=async fn=>{b.disabled=true;try{if(await savePlan(fn))closeModal();return true}catch(e){b.disabled=false;const m=$('pf-msg');if(m)m.textContent="That didn't save. Your words are still here, so try again.";else alertBox("That didn't save. Refresh the page and try again.");return false}};
+  if(op==='edit'){it?planForm(sid,it,false):planSecForm(sec);return}
+  if(op==='add'){planForm(sid,{k:'a',t:''},true);return}
+  if(op==='newsec'){planSecForm(null);return}
+  if(op==='stepadd'){b.closest('li').insertAdjacentHTML('afterend',pstep(''));b.closest('li').nextElementSibling.querySelector('textarea').focus();return}
+  if(op==='stepdel'){b.closest('li').remove();return}
+  if(op==='up'||op==='down'){
+    if(await put(p=>{const[s]=find(p),l=xid?s.i:p,i=l.findIndex(y=>y.id===(xid||sid)),d=op==='up'?-1:1;let j=i+d;while(l[j]&&l[j].off)j+=d;if(!l[j])return;const[m]=l.splice(i,1);l.splice(j,0,m)}))document.querySelector(`[data-act="pl-${op}"][data-s="${sid}"][data-x="${xid}"]`)?.focus();return}
+  if(op==='del'){openModal(`<h2>Remove this ${it?'from every card':'section'}?</h2><p style="margin-top:10px;color:var(--ink)">${ptok((it||sec).t)}</p><p>Cards where you already typed an answer keep it. You can bring it back later.</p><div class="prow yn"><button class="pri" data-act="pl-dodel" data-s="${sid}" data-x="${xid}">Yes</button><button data-act="mclose">No</button></div>`);return}
+  if(op==='dodel'){await put(p=>{const[s,x]=find(p);(x||s).off=1});return}
+  if(op==='back'){await put(p=>{const[s,x]=find(p);delete(x||s).off});return}
+  if(op==='savesec'){const t=$('pf-t').value.trim(),s2=$('pf-s').value.trim();if(!t)return need('pf-t','It needs a title.');const id='s'+uid();
+    await put(p=>{let s=find(p)[0];if(!s)p.push(s={id,i:[]});s.t=t;s.s=s2});return}
+  if(op==='save'){
+    const k=$('pf-k').value,t=$('pf-t').value.trim(),q=$('pf-q').value.trim(),o=k==='w'?[...document.querySelectorAll('.psteps textarea')].map(y=>y.value.trim()).filter(Boolean):$('pf-o').value.split('\n').map(y=>y.trim()).filter(Boolean);
+    if(!t)return need('pf-t','It needs a short name.');if((k==='c'||k==='r')&&!o.length)return need('pf-o','Add at least one line.');if(k==='w'&&!o.length){$('pf-msg').textContent='Keep at least one step.';return}
+    await put(p=>{const[s,x0]=find(p);let x=x0;if(!x)s.i.push(x={id:'x'+uid(),k});x.t=t;if(k!=='r'&&k!=='w')x.q=q;if(k==='c'||k==='r'||k==='w')x.o=o});return}
 }
 function rSet(){
   const tg=(k,t,s)=>`<div class="tog"><div><b>${t}</b><span class="small">${s}</span></div><span class="sw"><input type="checkbox" id="set-${k}" data-set="${k}" ${S.set[k]?'checked':''} aria-label="${t}"><i></i></span></div>`;
@@ -739,9 +943,9 @@ function rH(){
   setTimeout(loadWx,0);
   const tel=p=>p?`<a href="tel:${esc(String(p).replace(/[^\d+]/g,''))}">${esc(p)}</a>`:'',mail=e=>e?`<a href="mailto:${esc(e)}">${esc(e)}</a>`:'';
   const row=(r,nme,p,e)=>`<tr><td data-l="Vendor">${esc(r)}</td><td data-l="Name">${nme}</td><td data-l="Phone">${tel(p)}</td><td data-l="Email">${mail(e)}</td></tr>`;
-  return `<div class="tabhead"><h2>Home</h2></div><div class="home1">
+  return `${shareBox()}<div class="tabhead"><h2>Home</h2></div><div class="home1">
   <section class="card"><h3>Your next steps</h3>${st.length?`<ol class="steps">${st.map(x=>`<li><button ${x.photo?'data-act="photo"':`data-act="gotab" data-go="${x.tab}" data-qs="${x.qs||''}"`}><span><b>${esc(x.t)}</b><span class="small">${esc(x.s)}</span></span><i aria-hidden="true">&rsaquo;</i></button></li>`).join('')}</ol>`:`<p>${past?"Nothing left for you to do here. Your portal stays open, so come back anytime.":"You're all caught up. Nothing needed from you right now."}</p>`}</section>
-  <section class="card"><h3>Latest from Tom</h3>${na?`<p class="small">Tom answered: ${esc(na.q.length>90?na.q.slice(0,90)+'...':na.q)}</p><p class="hnote">${esc(na.t)}</p><button data-act="gotab" data-go="n">See the answer</button>`:n?`<p class="hnote">${esc(n.t)}</p><p class="small">${esc(n.d)}</p><button data-act="gotab" data-go="n">${c.notes.length>1?`See all ${c.notes.length} notes`:'Reply to this note'}</button>`:'<p class="small">No notes yet.</p>'}${TOM?'':'<button data-act="gotab" data-go="n">Ask Tom a question</button>'}</section></div>
+  <section class="card"><h3>Q&amp;A w/ Tom</h3>${na?`<p class="small">Tom answered: ${esc(na.q.length>90?na.q.slice(0,90)+'...':na.q)}</p><p class="hnote">${esc(na.t)}</p><button data-act="gotab" data-go="n">See the answer</button>`:n?`<p class="hnote">${esc(n.t)}</p><p class="small">${esc(n.d)}</p><button data-act="gotab" data-go="n">${c.notes.length>1?`See all ${c.notes.length} notes`:'Reply to this note'}</button>`:'<p class="small">No notes yet.</p>'}${TOM?'':'<button data-act="gotab" data-go="n">Ask Tom a question</button>'}</section></div>
   ${rWx()}
   <section class="card"><h3>Your vendor team</h3><table class="vt"><thead><tr><th>Vendor</th><th>Name</th><th>Phone</th><th>Email</th></tr></thead><tbody>${row('Photographer','Tom, MOT Photography',tom.p,tom.e)}${team.map(v=>row(nm(v.r||'Vendor'),v.r==='Venue'&&hasVenue(v.n)?mapLink(v.n,c.loc):esc(v.n),v.p,v.e)).join('')}</tbody></table>
   ${open.length?`<p class="small">Still to add: ${esc(open.join(', '))}.</p>`:''}<button data-act="gotab" data-go="v">Edit vendor team</button></section>
@@ -768,7 +972,7 @@ function copyNow(text){const t=document.createElement('textarea');t.value=text;t
 async function copy(text,btn){const t=btn.textContent;try{await navigator.clipboard.writeText(text);btn.textContent='Copied'}catch(e){btn.textContent=copyNow(text)?'Copied':'Copy blocked'}setTimeout(()=>btn.textContent=t,1600)}
 async function busy(btn,fn){btn?.classList.add('fbusy');try{return await fn()}catch(e){alertBox("That didn't go through. Check your connection and try again.");throw e}finally{btn?.classList.remove('fbusy')}}
 function alertBox(t){openModal(`<p style="margin:10px 0 0">${esc(t)}</p>`)}
-async function openCouple(id,view,tab='h',qs='w'){const r=await M.api('load',{id});S.c=norm(r.c);S.q=r.q;S.eq=r.eq||[];S.ex=r.ex;S.tab=tab;S.qs=qs;if(view==='portal'){S.view='portal'}else{S.mn=id}render();scrollTo(0,0)}
+async function openCouple(id,view,tab='h',qs='w'){const r=await M.api('load',{id});S.c=norm(r.c);S.q=r.q;S.eq=r.eq||[];S.ex=r.ex;S.tab=tab;S.qs=qs;S.cv='call';S.cw=0;if(view==='portal'){S.view='portal'}else{S.mn=id}render();scrollTo(0,0)}
 
 document.addEventListener('click',async e=>{
   if(e.target.closest('a.map'))return;
@@ -780,14 +984,24 @@ document.addEventListener('click',async e=>{
   const c=S.c;
   if(a==='mclose'){closeModal();return}
   if(a==='wpon'){const y=scrollY;commit('ex.wpOn',b.dataset.m);redraw();scrollTo(0,y);document.querySelector(`[data-act=wpon][data-m=${b.dataset.m}]`)?.focus({preventScroll:true});return}
+  if(a==='permok'){permWait().forEach(q=>commit(curPart()+'.'+q.id,permDef(q)));updProg();const p=$('permbar');p.innerHTML='<p role="status">Saved. Thank you! You can change these anytime.</p>';return}
   if(a==='qs'){S.qs=b.dataset.m;redraw();return}
   if(a==='shotex'){shotEx(i);return}
-  if(a==='photo'){photoModal(false);return}
+  if(a==='photo'){S.c.photo?placeModal():photoModal(false);return}
+  if(a==='posdone'){if(!posOf(c))posSave();closeModal();return}
+  if(a==='posreset'){posNow={...POS0};$('pzoom').value=1;posDraw();posSave();return}
   if(a==='gotab'){S.tab=b.dataset.go;if(b.dataset.qs)S.qs=b.dataset.qs;render();const s=document.querySelector('.shell');if(s)s.scrollIntoView();return}
   if(a==='bup'||a==='bdown'){const to=a==='bup'?i-1:i+1;await moveBank(b.dataset.b,i,to);document.querySelector(`[data-act="${a}"][data-i="${to}"]`)?.focus();return}
-  if(a==='brm'){const bk=b.dataset.b,q=(bk==='e'?S.eq:S.q)[i];openModal(`<h2>Remove this ${isQ(q)?'question':'note'}?</h2><p style="margin-top:10px;color:var(--ink)">${esc(nm(q.t,'Person 1','Person 2'))}</p><p>Couples who already answered it keep it, with their answer. Everyone else stops seeing it.</p><div class="prow"><button class="pri" data-act="dobrm" data-b="${bk}" data-qid="${esc(q.id)}">Remove</button><button data-act="mclose">Keep it</button></div>`);return}
+  if(a==='bedit'){editBank(b.dataset.b,i);return}
+  if(a==='dobedit'){const bk=b.dataset.b,q=(bk==='e'?S.eq:S.q).find(x=>x.id===b.dataset.qid);let t=$('eq-t').value.trim();if(!t){$('eq-msg').textContent="It can't be blank.";$('eq-t').focus();return}
+    if(isQ(q)){t=t.replace(/\s*\*$/,'');if($('eq-r').checked)t+=' *'}
+    b.disabled=true;try{const r=await M.api('editQ',{b:bk,qid:q.id,t});if(bk==='e')S.eq=r.q;else S.q=r.q;S.newQ=q.id;closeModal();const y=scrollY;render();scrollTo(0,y)}catch(e){b.disabled=false;const m=$('eq-msg');if(m)m.textContent="That didn't save. Your words are still here, so try again."}return}
+  if(a==='addsec'){const t=$('ns-t').value.trim();if(!t){$('ns-t').focus();return}
+    const bk=b.dataset.b,r=await busy(b,()=>M.api('addSection',{b:bk,t,before:$('ns-a').value}));if(bk==='e')S.eq=r.q;else S.q=r.q;S.newQ=r.id;render();$('nq-a').value=r.id;$('ns-msg').innerHTML='<p class="okmsg">Added. Now add its first question above. "Where it goes" is already set to this section.</p>';return}
+  if(a==='brm'){const bk=b.dataset.b,q=(bk==='e'?S.eq:S.q)[i];openModal(`<h2>Remove this ${bankName(q)}?</h2><p style="margin-top:10px;color:var(--ink)">${esc(nm(q.t,'Person 1','Person 2'))}</p><p>${isQ(q)?'Couples who already answered it keep it, with their answer. Everyone else stops seeing it.':q.k==='h'?'This section is empty, so nothing else is removed.':'Couples stop seeing it.'}</p><div class="prow"><button class="pri" data-act="dobrm" data-b="${bk}" data-qid="${esc(q.id)}">Remove</button><button data-act="mclose">Keep it</button></div>`);return}
   if(a==='dobrm'){const bk=b.dataset.b,r=await busy(b,()=>M.api('removeQ',{b:bk,qid:b.dataset.qid}));if(bk==='e')S.eq=r.q;else S.q=r.q;closeModal();render();return}
-  if(a==='savetpl'){const t=b.textContent;await saveTpl(true);b.textContent='Saved';setTimeout(()=>b.textContent=t,1400);return}
+  if(a.startsWith('cn')){cnClick(a,b);return}
+  if(a.startsWith('pl-')){await planClick(a.slice(3),b);return}
   if(a==='up'||a==='down'){const to=a==='up'?i-1:i+1;moveShot(i,to);document.querySelector(`[data-act="${a}"][data-i="${to}"]`)?.focus();return}
   if(a==='delshot'){c.shots.splice(i,1);saveWhole('shots');redraw();return}
   if(a==='addshot'){const t=$('newshot').value.trim();if(!t){$('newshot').focus();return}c.shots.push({id:uid(),f:+$('newfam').value,t});saveWhole('shots');redraw();$('newshot').focus();return}
@@ -812,10 +1026,9 @@ document.addEventListener('click',async e=>{
   if(a==='addnote'){const t=$('newnote').value.trim();if(!t)return;c.notes.unshift({id:uid(),t,d:todayShort(),r:[]});saveWhole('notes');redraw();return}
   if(a==='delnote'){const t=(c.notes[i]?.t||'').replace(/<[^>]+>/g,'');askYesNo('Delete this note?',`"${esc(t.slice(0,90))}${t.length>90?'...':''}" and its replies will be removed for you and the couple.`,'dodelnote',i);return}
   if(a==='dodelnote'){closeModal();c.notes.splice(i,1);saveWhole('notes');redraw();return}
-  if(a==='savenotes'){flushAll();b.textContent='Saved';setTimeout(()=>b.textContent='Save',1400);return}
   // Tom's Overview
   if(a==='toover'){const f=flushAll();S.view='overview';S.c=null;S.mn=null;await busy(null,async()=>{await f;await refreshList()});render();scrollTo(0,0);return}
-  if(a==='mtab'){if(tplT)saveTpl(true);S.mtab=b.dataset.m;S.mn=null;render();return}
+  if(a==='mtab'){S.mtab=b.dataset.m;S.mn=null;render();return}
   if(a==='cf'){S.cf=b.dataset.m;S.mn=null;render();return}
   if(a==='open'){await busy(b,()=>openCouple(id,'portal',b.dataset.go||'h',b.dataset.qs||'w'));if(b.dataset.to)$(b.dataset.to)?.scrollIntoView();return}
   if(a==='notes'){await busy(b,()=>openCouple(id,'notes'));return}
@@ -843,8 +1056,8 @@ document.addEventListener('click',async e=>{
 document.addEventListener('input',e=>{
   const el=e.target;
   if(el.dataset.draft){drafts[el.dataset.draft]=el.value;return}
+  if(el.id==='pzoom'){posNow.z=+el.value;posDraw();posSave();return}
   if(el.id==='c-paste'){fillLead(el.value);return}
-  if(el.dataset.tpl){S.set.consultTpl=el.innerHTML;saveTpl();return}
   if(!S.c&&!el.dataset.set)return;
   if(el.dataset.vr!=null){const r=el.dataset.vr,k=S.c.vendors.findIndex(v=>v.fixed&&v.r===r);
     if(el.checked){if(k<0){S.c.vendors.push({id:'v-'+r,r,n:'',e:'',p:'',i:'',fixed:true,o:false});vSort()}}
@@ -853,15 +1066,18 @@ document.addEventListener('input',e=>{
   if(el.dataset.q){const q=curList().find(x=>x.id===el.dataset.q);let v;
     if(q.k==='t'||q.k==='l')v=el.value;
     else{const o=S.c[curPart()][q.id];v=o&&typeof o==='object'?{...o}:{c:q.k==='m'?[]:null,x:''};
-      if(el.dataset.x)v.x=el.value;else if(q.k==='m')v.c=[...document.querySelectorAll(`input[name="${q.id}"]:checked`)].map(x=>+x.value);else v.c=+el.value}
-    commit(curPart()+'.'+q.id,v);updProg();return}
+      if(el.dataset.x)v.x=el.value;else if(q.k==='m'){
+        // "Please don't share" and the places can't both be checked
+        if(isPm(q)&&el.checked){const no=NOSH.test(q.o[+el.value]);document.querySelectorAll(`input[name="${q.id}"]:checked`).forEach(x=>{if(NOSH.test(q.o[+x.value])!==no)x.checked=false})}
+        v.c=[...document.querySelectorAll(`input[name="${q.id}"]:checked`)].map(x=>+x.value)}else v.c=+el.value}
+    commit(curPart()+'.'+q.id,v);updProg();if($('permbar'))$('permbar').hidden=!permWait().length;return}
   if(el.dataset.set){if(el.type!=='checkbox')return;const v=el.checked;S.set[el.dataset.set]=v;M.api('setSetting',{key:el.dataset.set,val:v}).catch(()=>alertBox("That setting didn't save. Try again."));return}
   if(el.dataset.path){const p=el.dataset.path;let val=el.isContentEditable?el.innerHTML:el.value;
     if(/^vendors\.\d+\.i$/.test(p)){val=val.replace(/^@+/,'').trim();const l=el.closest('.vend')?.querySelector('.iglink');if(l){l.hidden=!val;l.href='https://instagram.com/'+encodeURIComponent(val);l.textContent=`Open @${val} on Instagram`}}
     if(/^tl\.rows\.\d+\.[ts]$/.test(p))return;
     if(el.matches('li.shot textarea')){el.style.height='auto';el.style.height=el.scrollHeight+2+'px'}
     commit(p,val);
-    if(el.id==='cn-v'||el.id==='cn-l'){const m=$('cn-map'),v=$('cn-v').value;m.hidden=!hasVenue(v);m.href=mapUrl(v,$('cn-l').value)}
+    if($('facts')){if(el.closest('.cn')&&el.matches('textarea'))grow1(el);cnCount();const m=$('cn-map');if(m){const v=cnVenue().n||'';m.hidden=!hasVenue(v);m.href=mapUrl(v,S.c.loc)}}
     if(/^vendors\.\d+\.[nr]$/.test(p)){const d=el.closest('details.vend');if(d){const v=S.c.vendors[+d.dataset.i];d.querySelector('.vn').textContent=v.n;d.querySelector('.vr').textContent=v.r?nm(v.r):'New vendor'}}
     updProg()}
 });
@@ -900,6 +1116,7 @@ document.addEventListener('toggle',e=>{const d=e.target;if(d.matches?.('details.
 document.addEventListener('click',e=>{if(e.target.id==='modal')closeModal()});
 addEventListener('keydown',e=>{if(e.key==='Escape'&&$('modal')&&!$('modal').hidden)closeModal()});
 addEventListener('resize',grow);
+addEventListener('scroll',cnSpy,{passive:true});
 
 // ---------- back button: each screen is one step in the browser's history ----------
 // The host page may give MOT.hist (Tom's Overview uses google.script.history); otherwise the normal browser history.
@@ -916,7 +1133,6 @@ async function navApply(n){
   if(!n)return;navBusy=true;
   try{
     if(TOM){
-      if(tplT)saveTpl(true);
       S.mtab=n.mtab||'couples';S.cf=n.cf||S.cf;
       if(n.id){S.view='overview';S.mn=null;if(S.c?.id!==n.id){if(S.c)flushAll();await openCouple(n.id,n.view==='portal'?'portal':'notes',n.tab,n.qs)}
         if(n.view==='portal'){S.view='portal';S.mn=null}else{S.view='overview';S.mn=n.id}}
