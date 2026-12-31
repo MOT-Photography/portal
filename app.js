@@ -40,7 +40,7 @@ function setPath(o,p,v){const k=p.split('.');for(let i=0;i<k.length-1;i++){if(o[
 const ITEM={ans:1,eans:1,ex:1,consult:1};
 const snap=v=>v===undefined?null:JSON.parse(JSON.stringify(v));
 // base = the last version the back office and this page agreed on. Each save sends it along, so only this person's changes are applied.
-const norm=c=>{c.ans=c.ans||{};c.eans=c.eans||{};c.recap=c.recap||{};c.misc=c.misc||{};c.ex=c.ex||{};if(c.tl?.rows)c.tl.rows.sort(rowOrder);c.base=snap(c);return c};
+const norm=c=>{c.ans=c.ans||{};c.eans=c.eans||{};c.recap=c.recap||{};c.misc=c.misc||{};c.ex=c.ex||{};c.who=c.who||{};c.who.a=c.who.a||{};c.who.b=c.who.b||{};if(c.tl?.rows)c.tl.rows.sort(rowOrder);c.base=snap(c);return c};
 const pend=new Map(),sending=new Set();let inflight=0;
 // was = the version just before this save. If it isn't the one on this page, the other person changed something: fetch it as soon as it's safe.
 function saved(c,r){if(!r||!r.u)return;if(r.share){c.share=r.share;const b=$('share');if(b)b.outerHTML=shareBox()}if(r.was===c.u)c.u=r.u;else if(S.c===c)stale=true}
@@ -119,12 +119,23 @@ function rItem(q){
   const on=j=>q.k==='m'?(v?.c||[]).includes(j):v?.c===j;
   return `<fieldset class="qi" style="border:0;padding:0;margin:0"><legend class="ql">${lab}${q.k==='m'?'<span class="req">Check all that apply</span>':''}</legend>${hint(q.h)}<div class="opts">${opts.map((o,j)=>o==='Other'?'':`<label class="opt"><input type="${type}" name="${q.id}" id="${q.id}-${j}" value="${j}" data-q="${q.id}" ${on(j)?'checked':''}><span>${sw(o)}</span></label>`).join('')}${hasOther?`<label class="other"><span>Other:</span><input id="${q.id}-x" data-q="${q.id}" data-x="1" value="${esc(v?.x||'')}"></label>`:''}</div></fieldset>${q===(pq.s||pq.m)?permBar():''}`;
 }
+// Each person's own contact details, above the questionnaire buttons. They also show at the top of the team list on Home.
+const people=()=>[['a',S.c.p1],['b',S.c.p2]].map(([k,first])=>({k,first,n:S.c.who[k].n??first,e:S.c.who[k].e||'',p:S.c.who[k].p||'',i:S.c.who[k].i||''}));
+const igClean=v=>{v=String(v||'').trim();const m=v.match(/instagram\.com\/([^/?#]*)/i);return (m?m[1]:v).replace(/^@+/,'').trim()};
+const igUrl=i=>'https://instagram.com/'+encodeURIComponent(igClean(i));
+function rWho(){
+  const f=(x,l,k,a='')=>`<label>${l}<input id="who-${x.k}${k}" data-path="who.${x.k}.${k}" value="${esc(x[k])}" ${a}></label>`;
+  return `<section class="card whoc"><h3>Your contact details</h3><div class="whos">${people().map(x=>`<div class="whop fields" role="group" aria-label="${esc(x.first)}'s contact details"><h4>${esc(x.first)}</h4>
+  ${f(x,'Name','n','autocomplete="off"')}${f(x,'Email','e','type="email" autocomplete="off"')}${f(x,'Phone','p','type="tel" autocomplete="off"')}
+  <label>Instagram<div class="ig"><span>@</span><input id="who-${x.k}i" data-path="who.${x.k}.i" value="${esc(x.i)}" autocapitalize="off" autocomplete="off" spellcheck="false"></div></label>
+  <a class="iglink" href="${esc(igUrl(x.i))}" target="_blank" rel="noopener" ${x.i?'':'hidden'}>Open @${esc(x.i)} on Instagram</a></div>`).join('')}</div></section>`;
+}
 function rQ(){
   const w=curW(),[a,t,p]=qProg(),secs=sections();
   const open=secs.findIndex(s=>s.items.some(q=>isQ(q)&&!answered(q)));
   const pct={w:qProg(S.q,S.c.ans)[2],e:engOn()?qProg(S.eq,S.c.eans)[2]:0};
   return (TOM?`<div class="card engsw tomcard"><div class="tog"><div><b>Engagement session</b><span class="small">Only you see this switch. Turn it on and the engagement questionnaire shows up in ${esc(S.c.p1)} &amp; ${esc(S.c.p2)}'s Questions tab.</span></div><span class="sw"><input type="checkbox" id="engsw" ${S.c.misc.eng?'checked':''} aria-label="Engagement session for this couple"><i></i></span></div></div>`:'')+
-  (engOn()?`<div class="seg qsel" role="group" aria-label="Which questionnaire">${['e','w'].map(k=>`<button data-act="qs" data-m="${k}" aria-pressed="${w===k}">${QN[k]} <span>${pct[k]}%</span></button>`).join('')}</div>`:'')+
+  rWho()+(engOn()?`<div class="seg qsel qpick" role="group" aria-label="Which questionnaire">${['e','w'].map(k=>`<button data-act="qs" data-m="${k}" aria-pressed="${w===k}">${QN[k]} <span>${pct[k]}%</span></button>`).join('')}</div>`:'')+
   `<div class="tabhead"><h2>${QN[w]}</h2><p id="qcount">${qText(a,t)}</p><div class="gbar">Fill in what you know now and come back anytime. Everything saves as you type.</div><div class="bar"><i id="qbar" style="width:${p}%"></i></div><div class="tools" style="margin:14px 0 0"><button data-act="qpdf">Download as PDF</button></div></div>`+
   secs.map((s,i)=>{const qs=s.items.filter(isQ),d=qs.filter(q=>answered(q)).length;return `<details class="sec" ${i===open||i===0?'open':''}><summary><span>${sw(s.t)}</span><small id="sc-${i}" class="${qs.length&&d===qs.length?'ok':''}">${qs.length?`${d} of ${qs.length}`:''}</small></summary><div class="qs">${s.items.map(rItem).join('')}</div></details>`}).join('');
 }
@@ -201,7 +212,9 @@ function shotEx(i){
 // ---------- vendors ----------
 const vHas=v=>!!(v.n||v.e||v.p||v.i);
 const vFilled=()=>S.c.vendors.filter(vHas).length;
-const vSort=()=>{const v=S.c.vendors;S.c.vendors=[...v.filter(x=>x.fixed).sort((a,b)=>ROLES.indexOf(a.r)-ROLES.indexOf(b.r)),...v.filter(x=>!x.fixed)]};
+// The venue is always first. Everyone else stays in the order they were added.
+const vFirst=v=>[...v.filter(x=>x.r==='Venue'),...v.filter(x=>x.r!=='Venue')];
+const vSort=()=>{S.c.vendors=vFirst(S.c.vendors)};
 function rV(){
   const vs=S.c.vendors;
   return `<div class="tabhead"><h2>Vendor team</h2><div class="gbar">Add everyone working on your day. I'll reach out to coordinate when it helps, like with your planner or videographer.</div></div>
@@ -489,6 +502,7 @@ async function makePdf(title,draw){
 async function dl(btn,fn){if(M.preview){alertBox(M.preview);return}const t=btn.textContent;btn.textContent='Preparing...';btn.disabled=true;try{await fn()}catch(e){btn.textContent="Couldn't make the file. Try again.";setTimeout(()=>{btn.textContent=t;btn.disabled=false},2500);return}btn.textContent=t;btn.disabled=false}
 const qPdf=()=>{const w=curW(),list=curList(),A=S.c[curPart()];return makePdf(QN[w],({text,gap})=>{
   const ans=q=>{const v=A[q.id];if(!answered(q,A))return null;if(typeof v==='string')return v;const o=q.o||[];const pk=(q.k==='m'?v.c||[]:v.c!=null?[v.c]:[]).map(j=>nm(o[j]));if(v.x?.trim())pk.push('Other: '+v.x);return pk.join('\n')};
+  if(w==='w'){gap(8);text('Contact details',15,'bold');gap(4);for(const x of people()){text(x.n||x.first,11.5,'bold');const d=[x.p,x.e,x.i&&'@'+x.i+' on Instagram'].filter(Boolean).join('\n');d?text(d,11.5,'normal'):text('Not answered yet',11.5,'italic',0,[125,125,125]);gap(8)}}
   for(const s of sections(list)){const qs=s.items.filter(isQ);if(!qs.length)continue;gap(8);text(nm(s.t),15,'bold');gap(4);
     for(const q of qs){text(nm(q.t.replace(/\s*\*$/,'')),11.5,'bold');const a=ans(q);a==null?text('Not answered yet',11.5,'italic',0,[125,125,125]):text(a,11.5,'normal');gap(8)}}
 })};
@@ -939,16 +953,16 @@ function rWx(){
   return box(w+l+(TOM?`<div class="tomonly">Only you see this. Map pin: ${esc(d.place)}. If it's wrong, fix the venue or location in Consult notes.${d.nokey?' Add your Google Weather key in Settings to turn on the live forecast.':''}</div>`:''));
 }
 function rH(){
-  const c=S.c,st=nextSteps(),past=c.date&&daysTo(c.date)<0,n=c.notes[0],na=newAns(),tom=c.tom||{},team=c.vendors.filter(vHas),open=c.vendors.filter(v=>v.r&&!vHas(v)).map(v=>nm(v.r));
+  const c=S.c,st=nextSteps(),past=c.date&&daysTo(c.date)<0,n=c.notes[0],na=newAns(),tom=c.tom||{},team=vFirst(c.vendors.filter(vHas)),open=c.vendors.filter(v=>v.r&&!vHas(v)).map(v=>nm(v.r));
   setTimeout(loadWx,0);
   const tel=p=>p?`<a href="tel:${esc(String(p).replace(/[^\d+]/g,''))}">${esc(p)}</a>`:'',mail=e=>e?`<a href="mailto:${esc(e)}">${esc(e)}</a>`:'';
-  const row=(r,nme,p,e)=>`<tr><td data-l="Vendor">${esc(r)}</td><td data-l="Name">${nme}</td><td data-l="Phone">${tel(p)}</td><td data-l="Email">${mail(e)}</td></tr>`;
+  const row=(r,nme,p,e,i)=>`<tr><td data-l="Vendor type">${esc(r)}</td><td data-l="Business (or person) name">${nme}</td><td data-l="Phone">${tel(p)}</td><td data-l="Email">${mail(e)}</td><td data-l="Instagram">${igClean(i)?`<a href="${esc(igUrl(i))}" target="_blank" rel="noopener">@${esc(igClean(i))}</a>`:''}</td></tr>`;
   return `${shareBox()}<div class="tabhead"><h2>Home</h2></div><div class="home1">
   <section class="card"><h3>Your next steps</h3>${st.length?`<ol class="steps">${st.map(x=>`<li><button ${x.photo?'data-act="photo"':`data-act="gotab" data-go="${x.tab}" data-qs="${x.qs||''}"`}><span><b>${esc(x.t)}</b><span class="small">${esc(x.s)}</span></span><i aria-hidden="true">&rsaquo;</i></button></li>`).join('')}</ol>`:`<p>${past?"Nothing left for you to do here. Your portal stays open, so come back anytime.":"You're all caught up. Nothing needed from you right now."}</p>`}</section>
   <section class="card"><h3>Q&amp;A w/ Tom</h3>${na?`<p class="small">Tom answered: ${esc(na.q.length>90?na.q.slice(0,90)+'...':na.q)}</p><p class="hnote">${esc(na.t)}</p><button data-act="gotab" data-go="n">See the answer</button>`:n?`<p class="hnote">${esc(n.t)}</p><p class="small">${esc(n.d)}</p><button data-act="gotab" data-go="n">${c.notes.length>1?`See all ${c.notes.length} notes`:'Reply to this note'}</button>`:'<p class="small">No notes yet.</p>'}${TOM?'':'<button data-act="gotab" data-go="n">Ask Tom a question</button>'}</section></div>
   ${rWx()}
-  <section class="card"><h3>Your vendor team</h3><table class="vt"><thead><tr><th>Vendor</th><th>Name</th><th>Phone</th><th>Email</th></tr></thead><tbody>${row('Photographer','Tom, MOT Photography',tom.p,tom.e)}${team.map(v=>row(nm(v.r||'Vendor'),v.r==='Venue'&&hasVenue(v.n)?mapLink(v.n,c.loc):esc(v.n),v.p,v.e)).join('')}</tbody></table>
-  ${open.length?`<p class="small">Still to add: ${esc(open.join(', '))}.</p>`:''}<button data-act="gotab" data-go="v">Edit vendor team</button></section>
+  <section class="card"><h3>You and your vendor team</h3><table class="vt"><thead><tr><th>Vendor type</th><th>Business (or person) name</th><th>Phone</th><th>Email</th><th>Instagram</th></tr></thead><tbody>${people().map(x=>row('Couple',esc(x.n||x.first),x.p,x.e,x.i)).join('')}${row('Photographer','Tom, MOT Photography',tom.p,tom.e,'MOTphotography')}${team.some(v=>v.r==='Venue')?'':row('Venue','TBD')}${team.map(v=>row(nm(v.r||'Vendor'),v.r==='Venue'&&hasVenue(v.n)?mapLink(v.n,c.loc):esc(v.n),v.p,v.e,v.i)).join('')}</tbody></table>
+  ${open.length?`<p class="small">Still to add: ${esc(open.join(', '))}.</p>`:''}<div class="vtb"><button data-act="gotab" data-go="q">Edit your details</button><button data-act="gotab" data-go="v">Edit vendor team</button></div></section>
   <div class="card home"><img src="${MONO}" alt="MOT icon"><div><h3>Put your portal on your phone's home screen</h3><p class="small" style="margin:6px 0 0">iPhone: tap Share, then Add to Home Screen. Android: tap the menu, then Add to Home screen. It opens like an app.</p></div></div>`;
 }
 
@@ -1073,7 +1087,7 @@ document.addEventListener('input',e=>{
     commit(curPart()+'.'+q.id,v);updProg();if($('permbar'))$('permbar').hidden=!permWait().length;return}
   if(el.dataset.set){if(el.type!=='checkbox')return;const v=el.checked;S.set[el.dataset.set]=v;M.api('setSetting',{key:el.dataset.set,val:v}).catch(()=>alertBox("That setting didn't save. Try again."));return}
   if(el.dataset.path){const p=el.dataset.path;let val=el.isContentEditable?el.innerHTML:el.value;
-    if(/^vendors\.\d+\.i$/.test(p)){val=val.replace(/^@+/,'').trim();const l=el.closest('.vend')?.querySelector('.iglink');if(l){l.hidden=!val;l.href='https://instagram.com/'+encodeURIComponent(val);l.textContent=`Open @${val} on Instagram`}}
+    if(/^(vendors\.\d+|who\.[ab])\.i$/.test(p)){val=igClean(val);const l=el.closest('.vend,.whop')?.querySelector('.iglink');if(l){l.hidden=!val;l.href=igUrl(val);l.textContent=`Open @${val} on Instagram`}}
     if(/^tl\.rows\.\d+\.[ts]$/.test(p))return;
     if(el.matches('li.shot textarea')){el.style.height='auto';el.style.height=el.scrollHeight+2+'px'}
     commit(p,val);
